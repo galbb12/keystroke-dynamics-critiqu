@@ -21,7 +21,7 @@ critically evaluate what that number means, using only course methods. We find t
 true but optimistic}: (i) the mean hides enormous per-user variance --- 3 of 51 users exceed \textbf{25\%} EER
 (worst 0.33); (ii) EER is measured with a \emph{post-hoc, per-user} threshold, whereas a single deployable
 global threshold yields \textbf{11.4\%}; (iii) typing is \textbf{non-stationary} --- a model trained on session 1
-finds the same genuine user \textbf{52\% more anomalous} by session 8; and (iv) the ``impostors'' never attempt
+finds the same genuine user markedly more anomalous over held-out sessions (\textbf{+25\%}); and (iv) the ``impostors'' never attempt
 to mimic anyone, so adversarial EER is unknown. We also show \textbf{10 of 31 features are exact linear
 combinations} ($DD=H+UD$). We conclude typing rhythm is a useful \emph{second} factor but the reported EER
 overstates its strength as a sole gate.
@@ -54,10 +54,15 @@ aggregate is the wrong headline --- exactly the course's ``don't rely on one num
 with a threshold chosen \emph{after} seeing that user's score distribution. A real system fixes \emph{one}
 threshold in advance. Pooling all users under a single global threshold raises EER to \textbf{11.4\%}
 (ROC-AUC 0.95): raw distances are not comparable across users, so the per-user figure is optimistic.
-\item \textbf{Non-stationarity (see also \S3).} The protocol trains on early sessions and tests on later ones,
-assuming typing is stationary. It is not: a session-1 model scores the \emph{same} genuine user \textbf{52\%
-higher} (more anomalous) by session 8. In deployment this manifests as rising false rejects unless the user is
-periodically re-enrolled.
+\item \textbf{Non-stationarity.} The protocol trains on early sessions and tests on later ones, assuming typing
+is stationary. It is not: a session-1 model scores the \emph{same} genuine user progressively more anomalous
+over time --- a \textbf{+25\%} rise in mean genuine score from the first held-out session to the last
+(session~2$\to$8; the raw session-1$\to$8 figure of $+52\%$ is inflated because session~1 is scored against its
+own training data). \emph{In fairness}, we also quantified the EER cost directly: re-running with an
+interleaved split (training on reps from all sessions) instead of the temporal split improves scaled-Manhattan
+EER by only \textbf{3.6\%} relative --- so under the paper's generous 200-rep enrolment the detector is fairly
+robust to drift, and we do not overstate this. The effect is real and monotonic in the raw scores but modest in
+EER; it would bite harder with short enrolment and long deployment, and argues for periodic re-enrolment.
 \item \textbf{Non-adversarial ``impostors''.} Impostor attempts are simply \emph{other subjects typing
 normally} --- nobody watches the victim and tries to imitate their rhythm. True adversarial EER (against an
 attacker who practises, or replays captured timings) is unmeasured and can only be worse. The claim therefore
@@ -129,18 +134,28 @@ essential to the result --- and, crucially, \emph{every} model exhibits the same
 critique is detector-independent, not an artefact of one method.
 
 Metrics follow the assignment's anomaly-detection list. \textbf{EER} is the natural single-number summary for a
-biometric verifier, but because it is threshold-\emph{implicit} we also report \textbf{ROC-AUC} (0.95 pooled),
-and in the notebook the false-accept/false-reject curves that expose the operating trade-off. For a security
-gate the two errors are asymmetric --- a \emph{false accept} lets an attacker in (costly), a \emph{false reject}
-merely annoys the user --- so a deployment would pick a low-false-accept operating point and accept more false
-rejects, and should be judged by false-accept rate at a fixed low false-reject rate rather than by EER alone.
+biometric verifier, but because it is threshold-\emph{implicit} we also fix the single global EER threshold and
+report the full family at that operating point (impostor = positive): \textbf{precision 0.91, recall 0.89,
+F1 0.90, F$_2$ 0.89, MCC 0.77}, with \textbf{ROC-AUC 0.95} (pooled). The ROC and the false-accept/false-reject
+trade-off curves are plotted in Fig.~\ref{fig:roc}. For a security gate the two errors are asymmetric --- a
+\emph{false accept} lets an attacker in (costly), a \emph{false reject} merely annoys the user --- so a
+deployment would pick a low-false-accept operating point and accept more false rejects, and should be judged by
+false-accept rate at a fixed low false-reject rate rather than by EER alone.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.9\textwidth]{figs/fig_roc_far_frr.png}
+\caption{Left: pooled ROC (AUC 0.95). Right: false-accept vs.\ false-reject rates as the single global threshold
+moves; they cross at the global EER (0.114). A real deployment must commit to one such threshold in advance.}
+\label{fig:roc}
+\end{figure}
 
 \begin{figure}[h]\centering
 \includegraphics[width=0.48\textwidth]{figs/fig_user_variance.png}\hfill
 \includegraphics[width=0.48\textwidth]{figs/fig_drift_score.png}
 \caption{Left (Critique A): per-user EER distribution --- the mean (red) is not the experience; a tail of users
-is poorly protected. Right (\S3/Critique C): a model enrolled on session 1 finds the \emph{same} genuine user
-increasingly anomalous over later sessions (+52\%), evidencing non-stationary typing.}
+is poorly protected. Right (non-stationarity, \S2 critique~3): a model enrolled on session 1 finds the
+\emph{same} genuine user increasingly anomalous over later sessions (the out-of-sample rise is $+25\%$),
+evidencing non-stationary typing.}
 \label{fig:var}
 \end{figure}
 
@@ -166,7 +181,8 @@ source never posed: does typing rhythm depend on the \emph{class} of character? 
 key-to-key \emph{transition} times (Mann--Whitney tests, appropriate for the skewed data), we find a large,
 highly-significant effect concentrated in \emph{transitions}: reaching a \textbf{digit} takes $\sim$2.8$\times$
 and a \textbf{Shift} key $\sim$3.6$\times$ longer than a letter-to-letter move (0.29\,s and 0.36\,s vs.\
-0.10\,s; all $p\approx0$), because the fingers leave the home row for the number row or a modifier
+0.10\,s; Mann--Whitney U on the transition times gives $p\approx0$ for each class vs.\ letters), because the
+fingers leave the home row for the number row or a modifier
 (Fig.~\ref{fig:charclass}). Two consequences: (i) \textbf{security} --- these slow class-transitions carry the
 most between-person variance, so a password mixing character classes produces a \emph{more distinctive} rhythm
 signature, a feature-engineering lever the source overlooks; and (ii) \textbf{CAPTCHA / bot detection} --- a
@@ -187,8 +203,8 @@ home-row letters.}
 The character-class effect (\S8) invites an obvious physical explanation: keys that are \emph{farther apart}
 take longer to reach. We test this directly, without machine learning. We model the staggered QWERTY layout as
 2-D coordinates, compute the Euclidean key-to-key distance for each of the ten transitions in \code{.tie5Roanl},
-and correlate it with the measured timing. \textbf{Distance is essentially uncorrelated with time}
-(Pearson $-0.02$; Spearman $-0.27$): the \emph{farthest} move (\code{o}$\to$\code{a}, opposite hands) is among
+and correlate it with the measured timing. \textbf{Distance shows no useful correlation with time}
+(Pearson $-0.02$; Spearman $-0.27$, not significant at $n=10$): the \emph{farthest} move (\code{o}$\to$\code{a}, opposite hands) is among
 the \emph{fastest} (0.069\,s), while the \emph{short} \code{e}$\to$\code{5} (same hand, up to the number row)
 is among the \emph{slowest} (0.288\,s). A naive distance simulator fails.
 
@@ -229,7 +245,7 @@ reps of \code{.tie5Roanl}; 31 timing features. \textbf{Methodology.} Reproduce f
 paper's enrol/impostor protocol; add temporal, per-user-variance, global-threshold, and redundancy analyses
 using course techniques (EDA, Spearman correlation, robust scaling, anomaly detection, EER/ROC/AUC).
 \textbf{Main findings.} The headline 9.6\% EER reproduces (0.0955) but is optimistic: it is a mean hiding users
-up to 33\% EER; a deployable global threshold gives 11.4\%; typing drifts 52\% over 8 sessions; impostors are
+up to 33\% EER; a deployable global threshold gives 11.4\%; typing drifts (+25\% out-of-sample genuine score); impostors are
 non-adversarial; and 10/31 features are redundant ($DD=H+UD$, confirmed by dropping them with no EER change). A standard
 \textbf{Isolation Forest} we added beats the source's detector (0.087 vs 0.096), and erratic typists suffer
 $\sim$2$\times$ the EER of steady ones --- so the weaknesses are detector-independent and concentrated on

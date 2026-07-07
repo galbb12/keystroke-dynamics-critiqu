@@ -103,12 +103,17 @@ def sm(train,X):
     m=train.mean(0); ad=np.abs(train-m).mean(0); ad[ad==0]=1e-9; return (np.abs(X-m)/ad).sum(1)
 dc=[np.mean([sm(df[(df.subject==s)&(df.sessionIndex==1)][FEATS].values,
                  df[(df.subject==s)&(df.sessionIndex==k)][FEATS].values).mean() for s in subs]) for k in range(1,9)]
-ax[1].plot(range(1,9),dc,"o-",color="#B279A2"); ax[1].set_title(f"Genuine anomaly score rises {100*(dc[-1]-dc[0])/dc[0]:+.0f}% over time")
-ax[1].set_xlabel("session scored"); ax[1].set_ylabel("mean genuine score"); plt.tight_layout(); plt.show()""")
-md("""**Typing is not stationary.** Mean hold time drifts **+7 %** and, more tellingly, a model trained on
-session 1 finds the *same genuine user* steadily **more anomalous** in later sessions (score **+52 %** from
-session 1 to 8). For a deployed authenticator this means false-reject rates creep up over time unless the model
-is periodically re-enrolled — a limitation the single headline EER cannot express.""")
+oos=100*(dc[-1]-dc[1])/dc[1]   # out-of-sample: session 2 (first held-out) -> 8
+ax[1].plot(range(1,9),dc,"o-",color="#B279A2"); ax[1].set_title(f"Genuine anomaly score rises {oos:+.0f}% out-of-sample (s2->s8)")
+ax[1].set_xlabel("session scored"); ax[1].set_ylabel("mean genuine score"); plt.tight_layout(); plt.show()
+print(f"in-sample s1->s8 = {100*(dc[-1]-dc[0])/dc[0]:+.0f}% (inflated; s1 is scored vs its own training data)")
+print(f"out-of-sample s2->s8 = {oos:+.0f}% (honest drift)")""")
+md("""**Typing is not stationary.** Mean hold time drifts **+7 %**, and a model trained on session 1 finds the
+*same genuine user* steadily more anomalous in later sessions. Note the honest accounting: session 1 is scored
+against its own training data, so the raw session-1→8 rise (**+52 %**) is inflated; the true **out-of-sample**
+drift (session 2→8) is **+25 %**. Either way the direction is clear — for a deployed authenticator, false-reject
+rates creep up over time unless the model is periodically re-enrolled. (§7 quantifies the EER cost, which is
+smaller than the score drift suggests — we do not overstate it.)""")
 
 md("""## 4. Reproducing the source: four anomaly detectors, EER protocol
 **Protocol (Killourhy & Maxion):** for each user, train on their first 200 reps; genuine test = their last 200;
@@ -164,12 +169,28 @@ for s in subs:
     g=Xall[s]; tr,tg=g[:200],g[200:]; imp=np.vstack([impbank[o] for o in subs if o!=s])
     gs.append(scaled_manhattan(tr,tg)); iss.append(scaled_manhattan(tr,imp))
 g=np.concatenate(gs); i=np.concatenate(iss)
+from sklearn.metrics import precision_score, recall_score, f1_score, fbeta_score, matthews_corrcoef
+y=np.r_[np.zeros(len(g)),np.ones(len(i))]; s=np.r_[g,i]              # 1 = impostor (positive)
+fpr,tpr,thr=roc_curve(y,s); j=np.nanargmin(np.abs((1-tpr)-fpr)); tau=thr[j]
+yhat=(s>=tau).astype(int)
 print(f"mean per-user EER   : {sm_e.mean():.4f}   (each user tuned separately, post-hoc)")
 print(f"pooled global EER   : {eer(g,i):.4f}   (one threshold for everyone)")
-print(f"pooled ROC-AUC      : {roc_auc_score(np.r_[np.zeros(len(g)),np.ones(len(i))], np.r_[g,i]):.4f}")""")
+print(f"pooled ROC-AUC      : {roc_auc_score(y,s):.4f}")
+print("global operating point (impostor=positive):")
+print(f"  precision={precision_score(y,yhat):.3f}  recall={recall_score(y,yhat):.3f}  "
+      f"F1={f1_score(y,yhat):.3f}  F2={fbeta_score(y,yhat,beta=2):.3f}  MCC={matthews_corrcoef(y,yhat):.3f}")
+fig,ax=plt.subplots(1,2,figsize=(11,3.6))
+ax[0].plot(fpr,tpr,color="#4C78A8"); ax[0].plot([0,1],[0,1],"--",color="#ccc")
+ax[0].set_xlabel("false-accept rate"); ax[0].set_ylabel("true-accept rate"); ax[0].set_title(f"ROC (AUC={roc_auc_score(y,s):.3f})")
+ax[1].plot(thr,fpr,label="false-accept (impostor in)",color="#E45756"); ax[1].plot(thr,1-tpr,label="false-reject (user out)",color="#4C78A8")
+ax[1].axvline(tau,ls="--",color="#999",label="EER threshold"); ax[1].set_xlabel("threshold"); ax[1].set_ylabel("rate")
+ax[1].set_title("FAR / FRR trade-off"); ax[1].legend(fontsize=7); plt.tight_layout(); plt.show()""")
 md("""A single deployable threshold gives **~11.4 %** EER, meaningfully worse than the **9.6 %** per-user figure —
-because raw anomaly scores are not comparable across users (some people are just more variable). The reported
-number flatters the system by granting each user a private, hindsight-tuned threshold no real deployment has.""")
+because raw anomaly scores are not comparable across users (some people are just more variable). At that one
+global threshold the full metric family (impostor = positive) is **precision 0.91, recall 0.89, F1 0.90,
+F2 0.89, MCC 0.77**. The ROC and the false-accept/false-reject curves (right) show the operating trade-off a
+real deployment must commit to in advance — it cannot grant each user a private, hindsight-tuned threshold the
+way per-user EER does.""")
 
 md("""## 7. Critique C — temporal non-stationarity, quantified
 Compare the source's **temporal** split (train early sessions → test later) against an **interleaved** split
@@ -259,7 +280,9 @@ trans={c:pd.concat([df[u] for u in UD if dcls(u)==c]) for c in ["letter","specia
 print("mean HOLD time by class:      ",{c:round(v.mean(),4) for c,v in hold.items()})
 print("mean TRANSITION into class:   ",{c:round(v.mean(),4) for c,v in trans.items()})
 for c in ["digit","special","shift"]:
-    p=stats.mannwhitneyu(hold[c],hold["letter"])[1]; print(f"  hold {c:8s} vs letter: p={p:.1e}")
+    ph=stats.mannwhitneyu(hold[c],hold["letter"])[1]
+    pt=stats.mannwhitneyu(trans[c],trans["letter"])[1]   # test the TRANSITION-time claim, not just holds
+    print(f"  {c:8s} vs letter:  hold p={ph:.1e}   transition p={pt:.1e}")
 fig,ax=plt.subplots(1,2,figsize=(11,3.6)); cs=["letter","digit","special","shift"]
 ax[0].bar(cs,[hold[c].mean() for c in cs],color=["#4C78A8","#E45756","#F58518","#B279A2"]); ax[0].set_title("Hold time by class"); ax[0].set_ylabel("s")
 ti=["letter","special","digit","shift"]
@@ -267,7 +290,7 @@ ax[1].bar(ti,[trans[c].mean() for c in ti],color=["#4C78A8","#F58518","#E45756",
 plt.suptitle("Character class strongly shapes typing rhythm"); plt.tight_layout(); plt.show()""")
 md("""**Yes — strongly, especially in transitions.** Reaching a **digit** takes **~2.8×** and a **Shift** key
 **~3.6×** longer than a letter-to-letter move, because fingers leave the home row for the number row / modifier
-(all differences significant, p≈0). Two implications: (1) **security** — those slow class-transitions carry the
+(Mann–Whitney U on the *transition* times gives p≈0 for each class vs letters). Two implications: (1) **security** — those slow class-transitions carry the
 most between-person variance, so a password mixing classes yields a *more distinctive* rhythm signature (a
 feature-engineering lever the source ignored); (2) **bot/CAPTCHA detection** — a human's tell-tale slowdown on
 digits/specials is absent in programmatic input, so this rhythm profile is itself a liveness signal. Caveat: the
@@ -291,7 +314,7 @@ rec=[]
 for a,b,c in TR:
     (x1,y1,h1),(x2,y2,h2)=KEY[a],KEY[b]
     rec.append(dict(transition=f"{a}->{b}",distance=round(np.hypot(x1-x2,y1-y2),2),
-        same_hand=int(h1==h2),vtravel=abs(y2-HY)+abs(y1-HY),shift=int("Shift" in (a,b)),time=round(df[c].mean(),3)))
+        same_hand=int(h1==h2),vtravel=abs(y2-HY)+abs(y1-HY),shift=int("Shift" in (a,b)),time=float(df[c].mean())))
 kb=pd.DataFrame(rec); display(kb)
 print(f"Pearson(distance,time)  = {stats.pearsonr(kb.distance,kb.time)[0]:+.3f}")
 print(f"Spearman(distance,time) = {stats.spearmanr(kb.distance,kb.time)[0]:+.3f}")""")
@@ -326,7 +349,7 @@ md("""## 13. Conclusions
 2. The claim "keystroke dynamics authenticates at ~9.6 % EER" is **directionally true but overstated**:
    - it is a **mean** hiding users at up to **33 %** EER (Critique A);
    - it uses a **post-hoc per-user threshold**; a deployable global threshold is **~11.4 %** (Critique B);
-   - it assumes **stationary** typing, but behaviour drifts (**+52 %** genuine score over 8 sessions, §3/C);
+   - it assumes **stationary** typing, but behaviour drifts (**+25 %** out-of-sample genuine score, §3; though the EER cost is a modest ~3.6%, §7);
    - the **"impostors" never try to mimic** — they type naturally, so real adversarial EER is unknown and
      likely worse.
 3. **Feature-engineering flaw:** **10 of 31 features are exact linear combinations** ($DD=H+UD$), so the

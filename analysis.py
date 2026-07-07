@@ -19,7 +19,8 @@ import numpy as np, pandas as pd
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import stats
-from sklearn.metrics import roc_curve, roc_auc_score
+from sklearn.metrics import (roc_curve, roc_auc_score, precision_score, recall_score,
+    f1_score, fbeta_score, matthews_corrcoef)
 warnings.filterwarnings("ignore")
 RNG = 42; np.random.seed(RNG)
 os.makedirs("figs", exist_ok=True)
@@ -192,6 +193,12 @@ def drift_curve():
         scores.append(np.mean(vals))
     return scores
 dc=drift_curve(); R["genuine_score_drift_by_session"]=[round(x,2) for x in dc]
+# session 1 is scored against a session-1 model => IN-SAMPLE baseline. Report the honest
+# OUT-OF-SAMPLE drift from the first held-out session (2) to the last (8).
+R["drift_in_sample_s1_to_s8_pct"]  = round(100*(dc[7]-dc[0])/dc[0],1)   # inflated (mixes in/out-of-sample)
+R["drift_out_of_sample_s2_to_s8_pct"] = round(100*(dc[7]-dc[1])/dc[1],1)  # honest drift
+print(f"drift: in-sample s1->s8 = +{R['drift_in_sample_s1_to_s8_pct']:.0f}% (inflated); "
+      f"out-of-sample s2->s8 = +{R['drift_out_of_sample_s2_to_s8_pct']:.0f}% (honest)")
 fig,ax=plt.subplots(figsize=(6,3.6))
 ax.plot(range(1,9),dc,"o-",color="#B279A2")
 ax.set_xlabel("session being scored"); ax.set_ylabel("mean genuine anomaly score")
@@ -202,25 +209,43 @@ plt.tight_layout(); plt.savefig("figs/fig_drift_score.png",dpi=120); plt.close()
 # 7. CRITIQUE EXPERIMENT C: EER uses a per-user, post-hoc threshold.
 #    A deployable system needs ONE global threshold. Show the cost.
 # ----------------------------------------------------------------------------
-def global_threshold_rates(feature_cols):
+def pooled_scores(feature_cols):
     gen_scores=[]; imp_scores=[]
     for s in subs:
         g=df[df.subject==s][feature_cols].values
         train,testg=g[:200],g[200:]
         imp=np.vstack([df[df.subject==o][feature_cols].values[:5] for o in subs if o!=s])
         gen_scores.append(scaled_manhattan(train,testg)); imp_scores.append(scaled_manhattan(train,imp))
-    # per-user EER already computed; now a single global threshold chosen at global EER
-    g=np.concatenate(gen_scores); i=np.concatenate(imp_scores)
-    thr_eer=eer_from_scores(g,i)
-    # global operating point
-    y=np.r_[np.zeros(len(g)),np.ones(len(i))]; s=np.r_[g,i]
-    auc=roc_auc_score(y,s)
-    return round(float(thr_eer),4), round(float(auc),4)
-geer,gauc = global_threshold_rates(FEATS)
-R["global_pooled_EER"]=geer; R["global_pooled_AUC"]=gauc
+    return np.concatenate(gen_scores), np.concatenate(imp_scores)
+g_sc, i_sc = pooled_scores(FEATS)
+y = np.r_[np.zeros(len(g_sc)), np.ones(len(i_sc))]     # 1 = impostor (the class we want to catch)
+s = np.r_[g_sc, i_sc]
+geer = eer_from_scores(g_sc, i_sc); gauc = roc_auc_score(y, s)
+# single deployable threshold set at the global EER point; report full metric family there
+fpr,tpr,thr = roc_curve(y,s); j = np.nanargmin(np.abs((1-tpr)-fpr)); tau = thr[j]
+yhat = (s>=tau).astype(int)                            # predict impostor when score >= threshold
+R["global_pooled_EER"]=round(float(geer),4); R["global_pooled_AUC"]=round(float(gauc),4)
 R["mean_per_user_EER_scaled_manhattan"]=round(float(sm.mean()),4)
+R["global_operating_point_metrics"]={
+    "precision_impostor":round(float(precision_score(y,yhat,zero_division=0)),4),
+    "recall_impostor":round(float(recall_score(y,yhat,zero_division=0)),4),
+    "f1":round(float(f1_score(y,yhat,zero_division=0)),4),
+    "f2":round(float(fbeta_score(y,yhat,beta=2,zero_division=0)),4),
+    "mcc":round(float(matthews_corrcoef(y,yhat)),4)}
 print(f"\n[CRITIQUE C] mean per-user EER={sm.mean():.4f} but pooled/global-threshold EER={geer:.4f} "
       f"(AUC={gauc:.3f}) -- a single deployable threshold is worse than the per-user number implies.")
+print(f"  global operating point (impostor=positive): {R['global_operating_point_metrics']}")
+# ROC + FAR/FRR curves (referenced by the report)
+fig,ax=plt.subplots(1,2,figsize=(11,3.8))
+ax[0].plot(fpr,tpr,color="#4C78A8"); ax[0].plot([0,1],[0,1],"--",color="#ccc")
+ax[0].set_xlabel("false-accept rate"); ax[0].set_ylabel("true-accept rate"); ax[0].set_title(f"ROC (AUC={gauc:.3f})")
+far=fpr; frr=1-tpr
+ax[1].plot(thr,far,label="false-accept (impostor gets in)",color="#E45756")
+ax[1].plot(thr,frr,label="false-reject (user locked out)",color="#4C78A8")
+ax[1].axvline(tau,ls="--",color="#999",label=f"EER threshold ({geer:.3f})")
+ax[1].set_xlabel("threshold"); ax[1].set_ylabel("rate"); ax[1].set_title("FAR / FRR trade-off"); ax[1].legend(fontsize=7)
+plt.suptitle("Global (single-threshold) operating characteristics"); plt.tight_layout()
+plt.savefig("figs/fig_roc_far_frr.png",dpi=120); plt.close()
 
 # ----------------------------------------------------------------------------
 # 8. MODEL TRAINING & COMPARISON: scikit-learn anomaly models (course deck:
@@ -325,8 +350,16 @@ R["hold_mannwhitney_vs_letter_p"]={}
 for cls in ["digit","special","shift"]:
     other=pd.concat([df[k] for k,c in HOLD_CLASS.items() if c==cls])
     R["hold_mannwhitney_vs_letter_p"][cls]=float(stats.mannwhitneyu(other,letters_h)[1])
+# significance of the TRANSITION-time differences (the headline 2.8x/3.6x claim)
+letters_t = pd.concat([df[c] for c in UD if dest_class(c)=="letter"])
+R["transition_mannwhitney_vs_letter_p"]={}
+for cls in ["digit","special","shift"]:
+    cols=[c for c in UD if dest_class(c)==cls]
+    other=pd.concat([df[c] for c in cols])
+    R["transition_mannwhitney_vs_letter_p"][cls]=float(stats.mannwhitneyu(other,letters_t)[1])
 print("\n[CHAR-CLASS] mean hold by class:", hold_by_class)
 print("[CHAR-CLASS] mean transition INTO class:", trans_by_class)
+print("[CHAR-CLASS] transition Mann-Whitney vs letter p:", R["transition_mannwhitney_vs_letter_p"])
 
 fig,ax=plt.subplots(1,2,figsize=(11,3.8))
 cs=["letter","digit","special","shift"]; col=["#4C78A8","#E45756","#F58518","#B279A2"]

@@ -101,9 +101,18 @@
     45.34,
     47.09
   ],
+  "drift_in_sample_s1_to_s8_pct": 51.9,
+  "drift_out_of_sample_s2_to_s8_pct": 25.0,
   "global_pooled_EER": 0.1138,
   "global_pooled_AUC": 0.9512,
   "mean_per_user_EER_scaled_manhattan": 0.0955,
+  "global_operating_point_metrics": {
+    "precision_impostor": 0.9068,
+    "recall_impostor": 0.8862,
+    "f1": 0.8964,
+    "f2": 0.8902,
+    "mcc": 0.7704
+  },
   "sklearn_model_EER": {
     "Isolation Forest": {
       "mean": 0.0873,
@@ -161,6 +170,11 @@
     "digit": 0.0,
     "special": 5.3843500241808256e-05,
     "shift": 2.3337373959873187e-96
+  },
+  "transition_mannwhitney_vs_letter_p": {
+    "digit": 0.0,
+    "special": 0.0,
+    "shift": 0.0
   },
   "keyboard_sim": {
     "pearson_distance_time": -0.02,
