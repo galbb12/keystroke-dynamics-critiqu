@@ -144,5 +144,22 @@
     "steady": 0.0632,
     "medium": 0.0906,
     "erratic": 0.1328
+  },
+  "hold_by_charclass": {
+    "letter": 0.0909,
+    "digit": 0.0769,
+    "special": 0.0908,
+    "shift": 0.0959
+  },
+  "transition_into_charclass": {
+    "letter": 0.1018,
+    "special": 0.2263,
+    "digit": 0.2883,
+    "shift": 0.362
+  },
+  "hold_mannwhitney_vs_letter_p": {
+    "digit": 0.0,
+    "special": 5.3843500241808256e-05,
+    "shift": 2.3337373959873187e-96
   }
 }

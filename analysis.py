@@ -296,5 +296,46 @@ R["mean_EER_by_consistency_tier"] = grp.to_dict()
 print("\n[CROSSTAB] typing consistency tier vs EER tier (# users):"); print(ct.to_string())
 print("\nMean EER by consistency tier:"); print(grp.to_string())
 
+# ----------------------------------------------------------------------------
+# 11. CHARACTER-CLASS RHYTHM (original extension): do digits / special chars /
+#     shifted keys have a different typing rhythm than letters? (CAPTCHA/bot angle)
+# ----------------------------------------------------------------------------
+HOLD_CLASS = {"H.period":"special","H.Return":"special","H.five":"digit","H.Shift.r":"shift",
+    "H.t":"letter","H.i":"letter","H.e":"letter","H.o":"letter","H.a":"letter","H.n":"letter","H.l":"letter"}
+hold_by_class = {}
+for cls in ["letter","digit","special","shift"]:
+    vals = pd.concat([df[k] for k,c in HOLD_CLASS.items() if c==cls])
+    hold_by_class[cls] = round(float(vals.mean()),4)
+# transitions (UD) grouped by the class of the key being reached
+def dest_class(ud_col):
+    suf = ud_col[3:]                       # e.g. "e.five" or "five.Shift.r" or "l.Return"
+    if suf.endswith(".Shift.r"): return "shift"
+    if suf.endswith(".five"):    return "digit"
+    if suf.endswith(".Return"):  return "special"
+    return "letter"
+trans_by_class = {}
+for cls in ["letter","special","digit","shift"]:
+    cols=[c for c in UD if dest_class(c)==cls]
+    if cols: trans_by_class[cls]=round(float(pd.concat([df[c] for c in cols]).mean()),4)
+R["hold_by_charclass"]=hold_by_class
+R["transition_into_charclass"]=trans_by_class
+# significance vs letters
+letters_h = pd.concat([df[k] for k,c in HOLD_CLASS.items() if c=="letter"])
+R["hold_mannwhitney_vs_letter_p"]={}
+for cls in ["digit","special","shift"]:
+    other=pd.concat([df[k] for k,c in HOLD_CLASS.items() if c==cls])
+    R["hold_mannwhitney_vs_letter_p"][cls]=float(stats.mannwhitneyu(other,letters_h)[1])
+print("\n[CHAR-CLASS] mean hold by class:", hold_by_class)
+print("[CHAR-CLASS] mean transition INTO class:", trans_by_class)
+
+fig,ax=plt.subplots(1,2,figsize=(11,3.8))
+cs=["letter","digit","special","shift"]; col=["#4C78A8","#E45756","#F58518","#B279A2"]
+ax[0].bar(cs,[hold_by_class[c] for c in cs],color=col); ax[0].set_title("Hold time by character class"); ax[0].set_ylabel("seconds")
+ti=["letter","special","digit","shift"]
+ax[1].bar(ti,[trans_by_class[c] for c in ti],color=["#4C78A8","#F58518","#E45756","#B279A2"])
+ax[1].set_title("Transition time INTO character class"); ax[1].set_ylabel("seconds")
+plt.suptitle("Different character classes have different typing rhythm"); plt.tight_layout()
+plt.savefig("figs/fig_charclass.png",dpi=120); plt.close()
+
 with open("results.json","w") as f: json.dump(R,f,indent=2,default=str)
 print("\nSaved results.json and figs/*.png")

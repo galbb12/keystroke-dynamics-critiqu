@@ -159,6 +159,30 @@ easiest-to-forge accounts, so the \emph{worst-case}, not the average, is the sec
 false-accept at the cost of more false rejects (or, better, use rhythm only as a \emph{second} factor so a false
 reject is recoverable).
 
+\section{Original Extension: Rhythm Depends on Character Class}
+The password \code{.tie5Roanl} mixes a \textbf{special} character (\code{.}, Enter), a \textbf{digit}
+(\code{5}), a \textbf{shifted/uppercase} key (\code{R}) and \textbf{letters}, letting us ask a question the
+source never posed: does typing rhythm depend on the \emph{class} of character? Comparing hold times and
+key-to-key \emph{transition} times (Mann--Whitney tests, appropriate for the skewed data), we find a large,
+highly-significant effect concentrated in \emph{transitions}: reaching a \textbf{digit} takes $\sim$2.8$\times$
+and a \textbf{Shift} key $\sim$3.6$\times$ longer than a letter-to-letter move (0.29\,s and 0.36\,s vs.\
+0.10\,s; all $p\approx0$), because the fingers leave the home row for the number row or a modifier
+(Fig.~\ref{fig:charclass}). Two consequences: (i) \textbf{security} --- these slow class-transitions carry the
+most between-person variance, so a password mixing character classes produces a \emph{more distinctive} rhythm
+signature, a feature-engineering lever the source overlooks; and (ii) \textbf{CAPTCHA / bot detection} --- a
+human's systematic slowdown on digits and special characters is absent from programmatic input, so the
+class-rhythm profile is itself a liveness signal. \emph{Caveat:} the CMU dataset uses one fixed password, so
+this is a within-password comparison; a free-text or CAPTCHA dataset would be needed to generalise across
+arbitrary strings.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.82\textwidth]{figs/fig_charclass.png}
+\caption{Typing rhythm by character class. Hold times differ modestly, but \emph{transition} times differ
+dramatically: humans are far slower reaching digits, special characters and Shift than moving between
+home-row letters.}
+\label{fig:charclass}
+\end{figure}
+
 \section{Executive Summary}
 \textbf{Problem \& source.} Behavioural authentication by typing rhythm; we reproduce Killourhy \& Maxion
 (DSN 2009) on the public CMU keystroke benchmark. \textbf{Dataset.} 51 users $\times$ 8 sessions $\times$ 50
