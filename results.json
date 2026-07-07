@@ -103,5 +103,46 @@
   ],
   "global_pooled_EER": 0.1138,
   "global_pooled_AUC": 0.9512,
-  "mean_per_user_EER_scaled_manhattan": 0.0955
+  "mean_per_user_EER_scaled_manhattan": 0.0955,
+  "sklearn_model_EER": {
+    "Isolation Forest": {
+      "mean": 0.0873,
+      "std": 0.0656
+    },
+    "One-Class SVM": {
+      "mean": 0.1058,
+      "std": 0.0724
+    },
+    "Local Outlier Factor": {
+      "mean": 0.1083,
+      "std": 0.0635
+    }
+  },
+  "feature_eng_drop_DD": {
+    "all_31_features_EER": 0.0955,
+    "reduced_21_features_EER": 0.094,
+    "delta": -0.0015
+  },
+  "consistency_vs_EER_crosstab": {
+    "strong(<5%)": {
+      "steady": 6,
+      "medium": 5,
+      "erratic": 3
+    },
+    "ok(5-15%)": {
+      "steady": 11,
+      "medium": 11,
+      "erratic": 8
+    },
+    "weak(>15%)": {
+      "steady": 0,
+      "medium": 1,
+      "erratic": 6
+    }
+  },
+  "mean_EER_by_consistency_tier": {
+    "steady": 0.0632,
+    "medium": 0.0906,
+    "erratic": 0.1328
+  }
 }

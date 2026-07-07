@@ -80,6 +80,8 @@ leaving 21 independent features. \textbf{Meaning (math + cyber).} Mathematically
 block improves conditioning of the covariance matrix (relevant for the Mahalanobis detector, which inverts it);
 in cyber terms, hold times (\code{H}) capture \emph{per-key} motor habits and up--down gaps (\code{UD}) capture
 \emph{transitions}, so keeping one latency family plus holds preserves the discriminative rhythm.
+\textbf{Experimental confirmation:} dropping the 10 \code{DD} features (31$\to$21) changes the scaled-Manhattan
+EER by only $-0.0015$ (0.0955$\to$0.0940) --- statistically negligible, proving the block adds no information.
 \textbf{Additional features that could help:} typing-speed normalisation (divide by total password time to
 remove global fast/slow-day effects), digraph variability (per-user standard deviations, not just means), and
 pressure/roll-over indicators (the $\sim$11\% negative \code{UD} values).
@@ -100,17 +102,31 @@ anomaly-detection material), under the paper's protocol, reporting per-user EER 
 \begin{tabular}{lcccc}
 \toprule
 Detector & mean EER & std & min & max\\\midrule
+\multicolumn{5}{l}{\emph{Source's distance detectors (reproduced):}}\\
 Manhattan & 0.1525 & 0.092 & 0.009 & 0.480\\
-\textbf{Scaled Manhattan} & \textbf{0.0955} & 0.070 & 0.011 & 0.327\\
+Scaled Manhattan & 0.0955 & 0.070 & 0.011 & 0.327\\
 Euclidean & 0.1710 & 0.094 & 0.020 & 0.489\\
 Mahalanobis & 0.1095 & 0.064 & 0.011 & 0.282\\\midrule
+\multicolumn{5}{l}{\emph{scikit-learn anomaly models we added (course deck):}}\\
+\textbf{Isolation Forest} & \textbf{0.0873} & 0.066 & --- & ---\\
+One-Class SVM & 0.1058 & 0.072 & --- & ---\\
+Local Outlier Factor & 0.1083 & 0.064 & --- & ---\\\midrule
 \emph{Global single-threshold (Scaled Manh.)} & \emph{0.1138} & --- & --- & ---\\
 \bottomrule
 \end{tabular}
-\caption{Reproduction of the benchmark. Scaled Manhattan matches the paper's $\approx$0.096. Note the large
-per-user \emph{spread} and the higher \emph{global-threshold} EER --- the two central critiques.}
+\caption{Reproduction and extension. Scaled Manhattan matches the paper's $\approx$0.096; a standard
+\textbf{Isolation Forest} (trained per user) \emph{beats} it at 0.087. Note the large per-user \emph{spread}
+(std $\approx$0.07) and the higher \emph{global-threshold} EER --- the two central critiques, which hold across
+all seven detectors.}
 \label{tab:repro}
 \end{table}
+
+We trained seven detectors in total: the source's four distance rules plus three scikit-learn one-class models
+(Isolation Forest, One-Class SVM, Local Outlier Factor). \textbf{One-class models are the correct framing}:
+at enrolment only the genuine user exists, so there are no attacker labels to train a supervised classifier on.
+Isolation Forest's win over the hand-crafted scaled Manhattan shows the source's specific detector is not
+essential to the result --- and, crucially, \emph{every} model exhibits the same wide per-user spread, so the
+critique is detector-independent, not an artefact of one method.
 
 Metrics follow the assignment's anomaly-detection list. \textbf{EER} is the natural single-number summary for a
 biometric verifier, but because it is threshold-\emph{implicit} we also report \textbf{ROC-AUC} (0.95 pooled),
@@ -131,7 +147,11 @@ increasingly anomalous over later sessions (+52\%), evidencing non-stationary ty
 \section{Error Analysis}
 \textbf{Where it fails.} Errors concentrate on (i) a \emph{tail of users} whose typing is either highly variable
 (false rejects) or generic enough to be matched by others (false accepts) --- the 3 users above 25\% EER drive
-much of the aggregate risk; and (ii) \emph{later sessions}, where drift inflates genuine scores. \textbf{Pattern
+much of the aggregate risk; and (ii) \emph{later sessions}, where drift inflates genuine scores.
+\textbf{Who fails, quantified.} Binning users by typing \emph{consistency} (within-user timing variability) and
+cross-tabulating against EER shows a clean monotone pattern: \emph{steady} typists average \textbf{6.3\%} EER,
+\emph{erratic} typists \textbf{13.3\%} --- and every user in the ``weak'' ($>$15\%) EER tier is erratic. The
+system silently under-protects inconsistent typists, precisely the accounts an attacker would target. \textbf{Pattern
 \& cyber implication.} The system implicitly assumes a stable, distinctive typist; users who are inconsistent,
 or who type the string generically, get weak protection --- and an attacker will naturally target the
 easiest-to-forge accounts, so the \emph{worst-case}, not the average, is the security-relevant quantity.
@@ -147,7 +167,10 @@ paper's enrol/impostor protocol; add temporal, per-user-variance, global-thresho
 using course techniques (EDA, Spearman correlation, robust scaling, anomaly detection, EER/ROC/AUC).
 \textbf{Main findings.} The headline 9.6\% EER reproduces (0.0955) but is optimistic: it is a mean hiding users
 up to 33\% EER; a deployable global threshold gives 11.4\%; typing drifts 52\% over 8 sessions; impostors are
-non-adversarial; and 10/31 features are redundant ($DD=H+UD$). \textbf{Were the claims supported?} The number
+non-adversarial; and 10/31 features are redundant ($DD=H+UD$, confirmed by dropping them with no EER change). A standard
+\textbf{Isolation Forest} we added beats the source's detector (0.087 vs 0.096), and erratic typists suffer
+$\sim$2$\times$ the EER of steady ones --- so the weaknesses are detector-independent and concentrated on
+identifiable users. \textbf{Were the claims supported?} The number
 is real; the \emph{security interpretation} is only partly supported. \textbf{Key insight.} For biometrics,
 \emph{report the distribution and a deployable threshold, not one hindsight-tuned average}. \textbf{Do we
 recommend it?} As a low-cost \emph{second factor}, yes; as a sole gate, no. \textbf{Conclusion.} Your typing

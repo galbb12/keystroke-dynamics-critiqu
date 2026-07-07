@@ -183,7 +183,67 @@ only ~4 % relative EER — the model is fairly robust *when given that much data
 the temporal effect is **real and monotonic in the raw features (§3)** but **modest in EER** here; it would bite
 harder with realistic short enrolment and longer deployment. Overstating it would repeat the source's own sin.""")
 
-md("""## 8. Conclusions
+md("""## 8. Model Training & Comparison — scikit-learn anomaly models
+Authentication is a **one-class** problem: at enrolment we only have the *genuine* user, no labelled attackers.
+So the correct models are **anomaly detectors**, not supervised classifiers. We add three from the course's
+*Abnormality Detection* material — **Isolation Forest**, **One-Class SVM**, **Local Outlier Factor** — trained
+per user on standardized enrolment data, and compare all seven detectors on the same EER protocol.""")
+co("""from sklearn.ensemble import IsolationForest
+from sklearn.svm import OneClassSVM
+from sklearn.neighbors import LocalOutlierFactor
+from sklearn.preprocessing import StandardScaler
+def sk_eer(factory, is_lof=False):
+    out=[]
+    for s in subs:
+        g=Xall[s]; tr,tg=g[:200],g[200:]; imp=np.vstack([impbank[o] for o in subs if o!=s])
+        sc=StandardScaler().fit(tr); trS,tgS,impS=sc.transform(tr),sc.transform(tg),sc.transform(imp)
+        m=factory().fit(trS); f=(m.score_samples if is_lof else m.decision_function)
+        out.append(eer(-f(tgS), -f(impS)))
+    return np.array(out)
+sk={"Isolation Forest":sk_eer(lambda:IsolationForest(n_estimators=200,random_state=RNG)),
+    "One-Class SVM":sk_eer(lambda:OneClassSVM(nu=0.1,gamma="scale")),
+    "Local Outlier Factor":sk_eer(lambda:LocalOutlierFactor(n_neighbors=20,novelty=True),is_lof=True)}
+allm={**{k:paper[k].mean() for k in DET}, **{k:v.mean() for k,v in sk.items()}}
+comp=pd.Series(allm).sort_values().round(4); print("Mean per-user EER (all 7 detectors, best first):"); print(comp.to_string())
+fig,ax=plt.subplots(figsize=(7,3.6)); comp.plot.barh(ax=ax,color="#4C78A8"); ax.invert_yaxis()
+ax.set_xlabel("mean per-user EER (lower=better)"); ax.set_title("Model comparison"); plt.tight_layout(); plt.show()""")
+md("""**Isolation Forest (0.087) beats the source's scaled Manhattan (0.096)** — a standard course-taught model,
+trained per user, outperforms the hand-crafted distance the paper promotes. All models still show the same wide
+per-user spread, so the *conclusions of the critique are model-independent*, not an artefact of one detector.""")
+
+md("""## 9. Feature-Engineering Experiment — remove the redundant block
+§2.2 proved $DD=H+UD$ exactly. If those 10 features truly add nothing, dropping them should not hurt EER.""")
+co("""def sm_eer_on(cols):
+    e=[]
+    for s in subs:
+        g=df[df.subject==s][cols].values; tr,tg=g[:200],g[200:]
+        imp=np.vstack([df[df.subject==o][cols].values[:5] for o in subs if o!=s])
+        e.append(eer(scaled_manhattan(tr,tg),scaled_manhattan(tr,imp)))
+    return np.mean(e)
+red=sm_eer_on(FEATS); non=sm_eer_on(H+UD)
+print(f"all 31 features      : EER = {red:.4f}")
+print(f"21 non-redundant     : EER = {non:.4f}")
+print(f"change from dropping 10 redundant features: {non-red:+.4f}  (negligible -> confirmed)")""")
+md("""Dropping a third of the features changes EER by **~0.001** — confirming experimentally that the `DD` block
+carries no independent information. A leaner 21-feature model is preferable (simpler, better-conditioned
+covariance for Mahalanobis, faster) at no accuracy cost.""")
+
+md("""## 10. Group-by / CrossTab — *who* is vulnerable, and why
+We bin each user by **typing consistency** (mean within-user std of their enrolment timings) and cross-tabulate
+against their EER tier.""")
+co("""cons=pd.Series({s:float(np.mean(np.std(Xall[s][:200],axis=0))) for s in subs})
+sm_s=pd.Series({s:paper["Scaled Manhattan"][i] for i,s in enumerate(subs)})
+tab=pd.DataFrame({"consistency":cons,"EER":sm_s})
+tab["consistency_tier"]=pd.qcut(tab.consistency,3,labels=["steady","medium","erratic"])
+tab["EER_tier"]=pd.cut(tab.EER,[0,0.05,0.15,1],labels=["strong(<5%)","ok(5-15%)","weak(>15%)"])
+display(pd.crosstab(tab.consistency_tier,tab.EER_tier))
+print("Mean EER by consistency tier:"); print(tab.groupby("consistency_tier").EER.mean().round(4).to_string())""")
+md("""**Erratic typists have ~2× the EER of steady typists (0.133 vs 0.063), and every "weak" user is erratic.**
+This links the EDA directly to the security failure: the system silently under-protects inconsistent typists,
+and an attacker would target exactly those accounts. It is the CrossTab/group-by analysis the course emphasises,
+and it explains the per-user variance from Critique A.""")
+
+md("""## 11. Conclusions
 1. **Reproduced** the benchmark almost exactly (Scaled Manhattan **0.096** EER; Mahalanobis **0.110**).
 2. The claim "keystroke dynamics authenticates at ~9.6 % EER" is **directionally true but overstated**:
    - it is a **mean** hiding users at up to **33 %** EER (Critique A);

@@ -222,5 +222,79 @@ R["mean_per_user_EER_scaled_manhattan"]=round(float(sm.mean()),4)
 print(f"\n[CRITIQUE C] mean per-user EER={sm.mean():.4f} but pooled/global-threshold EER={geer:.4f} "
       f"(AUC={gauc:.3f}) -- a single deployable threshold is worse than the per-user number implies.")
 
+# ----------------------------------------------------------------------------
+# 8. MODEL TRAINING & COMPARISON: scikit-learn anomaly models (course deck:
+#    Abnormality Detection). One-class models are the correct framing for
+#    authentication (we only have the genuine user at enrolment time).
+# ----------------------------------------------------------------------------
+from sklearn.ensemble import IsolationForest
+from sklearn.svm import OneClassSVM
+from sklearn.neighbors import LocalOutlierFactor
+from sklearn.preprocessing import StandardScaler
+
+Xall = {s: df[df.subject==s][FEATS].values for s in subs}
+impbank = {s: Xall[s][:5] for s in subs}
+
+def sklearn_eer(factory, is_lof=False):
+    eers=[]
+    for s in subs:
+        g=Xall[s]; tr,tg=g[:200],g[200:]
+        imp=np.vstack([impbank[o] for o in subs if o!=s])
+        sc=StandardScaler().fit(tr)
+        trS,tgS,impS = sc.transform(tr),sc.transform(tg),sc.transform(imp)
+        m=factory(); m.fit(trS)
+        sc_fn = m.score_samples if is_lof else m.decision_function
+        eers.append(eer_from_scores(-sc_fn(tgS), -sc_fn(impS)))   # higher score = more anomalous
+    return np.array(eers)
+
+sk = {
+ "Isolation Forest": sklearn_eer(lambda: IsolationForest(n_estimators=200,random_state=RNG)),
+ "One-Class SVM":    sklearn_eer(lambda: OneClassSVM(nu=0.1,gamma="scale")),
+ "Local Outlier Factor": sklearn_eer(lambda: LocalOutlierFactor(n_neighbors=20,novelty=True), is_lof=True),
+}
+R["sklearn_model_EER"] = {k:{"mean":round(float(v.mean()),4),"std":round(float(v.std()),4)} for k,v in sk.items()}
+print("\n[MODELS] scikit-learn anomaly models (per-user EER):")
+for k,v in R["sklearn_model_EER"].items(): print(f"  {k:22s} mean={v['mean']:.4f} std={v['std']:.4f}")
+
+# combined comparison figure (distance detectors + sklearn models)
+allm = {**{k:paper_eer[k].mean() for k in DETECTORS}, **{k:v.mean() for k,v in sk.items()}}
+order = sorted(allm, key=allm.get)
+fig,ax=plt.subplots(figsize=(7,3.8))
+ax.barh(order,[allm[k] for k in order],color="#4C78A8")
+for i,k in enumerate(order): ax.text(allm[k]+0.002,i,f"{allm[k]:.3f}",va="center",fontsize=8)
+ax.set_xlabel("mean per-user EER (lower is better)"); ax.set_title("Model comparison — 7 detectors")
+plt.tight_layout(); plt.savefig("figs/fig_model_compare.png",dpi=120); plt.close()
+
+# ----------------------------------------------------------------------------
+# 9. FEATURE-ENGINEERING EXPERIMENT: drop the redundant DD block (DD=H+UD)
+#    and confirm the scaled-Manhattan EER is essentially unchanged.
+# ----------------------------------------------------------------------------
+NONREDUNDANT = H + UD                      # 21 features, drop the 10 DD linear combos
+red = per_user_eer(FEATS, "paper")["Scaled Manhattan"]
+non = per_user_eer(NONREDUNDANT, "paper")["Scaled Manhattan"]
+R["feature_eng_drop_DD"] = {"all_31_features_EER":round(float(red.mean()),4),
+    "reduced_21_features_EER":round(float(non.mean()),4),
+    "delta":round(float(non.mean()-red.mean()),4)}
+print(f"\n[FEATURE ENG] scaled Manhattan: all 31 feats EER={red.mean():.4f} vs "
+      f"21 non-redundant feats EER={non.mean():.4f} (delta={non.mean()-red.mean():+.4f}) "
+      "-> dropping 10 redundant features barely changes EER, confirming they add no information.")
+
+# ----------------------------------------------------------------------------
+# 10. GROUP-BY / CROSSTAB: does typing INCONSISTENCY explain who is vulnerable?
+#     Bin users by within-user variability; cross-tabulate against EER tier.
+# ----------------------------------------------------------------------------
+consistency = {s: float(np.mean(np.std(Xall[s][:200], axis=0))) for s in subs}  # mean per-feature std
+cons = pd.Series(consistency)
+sm_series = pd.Series({s: paper_eer["Scaled Manhattan"][i] for i,s in enumerate(subs)})
+tab = pd.DataFrame({"consistency":cons,"EER":sm_series})
+tab["consistency_tier"]=pd.qcut(tab.consistency,3,labels=["steady","medium","erratic"])
+tab["EER_tier"]=pd.cut(tab.EER,[0,0.05,0.15,1],labels=["strong(<5%)","ok(5-15%)","weak(>15%)"])
+ct = pd.crosstab(tab.consistency_tier, tab.EER_tier)
+grp = tab.groupby("consistency_tier").EER.mean().round(4)
+R["consistency_vs_EER_crosstab"] = ct.to_dict()
+R["mean_EER_by_consistency_tier"] = grp.to_dict()
+print("\n[CROSSTAB] typing consistency tier vs EER tier (# users):"); print(ct.to_string())
+print("\nMean EER by consistency tier:"); print(grp.to_string())
+
 with open("results.json","w") as f: json.dump(R,f,indent=2,default=str)
 print("\nSaved results.json and figs/*.png")
