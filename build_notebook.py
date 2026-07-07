@@ -289,6 +289,73 @@ md("""## 12. Conclusions
    real security claim — evaluate against **active mimicry**, not incidental impostors. Still, as a *second*
    factor, typing rhythm adds cheap, passive signal; as a sole gate it is not ready.""")
 
+md("""## 13. Appendix — Live Demo: *type it yourself*
+Run this cell, then type in the box (try the benchmark password `.tie5Roanl`, or any mix of letters, digits and
+symbols). It captures your real per-key **hold** time and the **transition** time to reach each key, colours each
+keystroke by character class, and shows your class averages — a live confirmation of §11: your reaches to
+**digits** and **Shift** should be markedly slower than letter-to-letter moves. *(Requires a live Jupyter/browser;
+the JavaScript runs on render, not during headless execution.)*""")
+co('''from IPython.display import HTML, display
+display(HTML(r"""
+<div style="font-family:system-ui,Arial;max-width:640px">
+  <input id="kd_in" placeholder="click here and type..." autocomplete="off"
+     style="width:100%;padding:10px;font-size:18px;border:2px solid #4C78A8;border-radius:8px">
+  <button id="kd_rst" style="margin-top:6px;padding:4px 10px">reset</button>
+  <div id="kd_cls" style="margin-top:10px;font-size:14px"></div>
+  <table id="kd_tbl" style="margin-top:8px;border-collapse:collapse;font-size:13px;width:100%"></table>
+</div>
+<script>
+(function(){
+  var inp=document.getElementById("kd_in"), tbl=document.getElementById("kd_tbl"),
+      clsdiv=document.getElementById("kd_cls"), rst=document.getElementById("kd_rst");
+  var down={}, lastUp=null, rows=[];
+  var COL={letter:"#4C78A8",digit:"#E45756",special:"#F58518",shift:"#B279A2"};
+  function klass(k){
+    if(k==="Shift")return "shift";
+    if(/^[0-9]$/.test(k))return "digit";
+    if(/^[a-zA-Z]$/.test(k))return "letter";
+    return "special";
+  }
+  function render(){
+    var agg={}, cnt={};
+    rows.forEach(function(r){
+      if(!agg[r.cls]){agg[r.cls]={h:0,t:0};cnt[r.cls]={h:0,t:0};}
+      agg[r.cls].h+=r.hold;cnt[r.cls].h++;
+      if(r.trans!=null){agg[r.cls].t+=r.trans;cnt[r.cls].t++;}
+    });
+    var msg="<b>Your averages by character class (ms):</b><br>";
+    ["letter","digit","special","shift"].forEach(function(c){
+      if(cnt[c]&&cnt[c].h){
+        var h=Math.round(agg[c].h/cnt[c].h);
+        var t=cnt[c].t?Math.round(agg[c].t/cnt[c].t):"-";
+        msg+="<span style=color:"+COL[c]+">&#9632;</span> "+c+": hold "+h+"ms, reach "+t+"ms<br>";
+      }
+    });
+    clsdiv.innerHTML=msg;
+    var h="<tr style=text-align:left><th>#</th><th>key</th><th>class</th><th>hold(ms)</th><th>reach(ms)</th></tr>";
+    rows.forEach(function(r,i){
+      h+="<tr style=color:"+COL[r.cls]+"><td>"+(i+1)+"</td><td>"+r.key+"</td><td>"+r.cls+
+         "</td><td>"+Math.round(r.hold)+"</td><td>"+(r.trans==null?"-":Math.round(r.trans))+"</td></tr>";
+    });
+    tbl.innerHTML=h;
+  }
+  inp.addEventListener("keydown",function(e){
+    if(down[e.code]==null){
+      var now=performance.now();
+      down[e.code]={t:now,key:e.key,trans:(lastUp==null?null:now-lastUp)};
+    }
+  });
+  inp.addEventListener("keyup",function(e){
+    var d=down[e.code]; if(!d)return;
+    var now=performance.now();
+    rows.push({key:(d.key===" "?"Space":d.key),cls:klass(d.key),hold:now-d.t,trans:d.trans});
+    lastUp=now; down[e.code]=null; render();
+  });
+  rst.addEventListener("click",function(){rows=[];down={};lastUp=null;inp.value="";render();});
+})();
+</script>
+"""))''')
+
 nb=new_notebook(); nb["cells"]=cells
 nb.metadata["kernelspec"]={"name":"python3","display_name":"Python 3","language":"python"}
 nbf.write(nb,"Keystroke_Dynamics_Authentication.ipynb")
