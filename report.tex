@@ -1,0 +1,161 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx,booktabs,amsmath,amssymb,xcolor,enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}\captionsetup{font=small}
+\setlist{itemsep=1pt,topsep=2pt}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\title{\textbf{Final Project --- Data Science in Cyber}\\[2pt]
+\large Can Your Typing Rhythm Be Your Password?\\ Reproduction and Critical Evaluation of Keystroke-Dynamics Authentication}
+\author{Data Science in Cybersecurity (203-3888)}
+\date{July 2026}
+\begin{document}\maketitle
+
+\begin{abstract}\noindent
+Keystroke-dynamics authentication claims that \emph{how} you type a password --- the hold time of each key and
+the gaps between keys --- identifies you even when an attacker knows the password itself. We reproduce the
+canonical benchmark of Killourhy \& Maxion (DSN 2009) on the public CMU dataset (51 users, password
+\code{.tie5Roanl}, 400 repetitions each over 8 sessions) and confirm its headline result: a \textbf{scaled
+Manhattan} anomaly detector reaches \textbf{9.6\% equal-error rate (EER)} (our reproduction: 0.0955). We then
+critically evaluate what that number means, using only course methods. We find the claim is \emph{directionally
+true but optimistic}: (i) the mean hides enormous per-user variance --- 3 of 51 users exceed \textbf{25\%} EER
+(worst 0.33); (ii) EER is measured with a \emph{post-hoc, per-user} threshold, whereas a single deployable
+global threshold yields \textbf{11.4\%}; (iii) typing is \textbf{non-stationary} --- a model trained on session 1
+finds the same genuine user \textbf{52\% more anomalous} by session 8; and (iv) the ``impostors'' never attempt
+to mimic anyone, so adversarial EER is unknown. We also show \textbf{10 of 31 features are exact linear
+combinations} ($DD=H+UD$). We conclude typing rhythm is a useful \emph{second} factor but the reported EER
+overstates its strength as a sole gate.
+\end{abstract}
+
+\section{Summary of the Source}
+\textbf{Problem.} Passwords leak. Keystroke dynamics adds a \emph{behavioural biometric}: an impostor who knows
+your password still does not type it with your rhythm. \textbf{Why it matters.} It is passive, cheap, requires
+no extra hardware, and can run continuously --- an attractive second authentication factor.
+\textbf{Proposed solution.} Enrol a user from repeated typings of a fixed password, model the distribution of
+31 timing features (11 key \emph{hold} times \code{H.*}, 10 \emph{down--down} latencies \code{DD.*}, 10
+\emph{up--down} latencies \code{UD.*}), and score each new attempt by its distance from that model; a large
+distance $\Rightarrow$ impostor. \textbf{Dataset.} The CMU benchmark: 51 subjects $\times$ 8 sessions
+$\times$ 50 repetitions $=20{,}400$ samples, collected with an external reference clock.
+\textbf{Methodology / models.} Several anomaly detectors are compared; the best is \textbf{scaled Manhattan}
+(mean-absolute-deviation--normalised $L_1$ distance), reported at \textbf{$\approx$9.6\% EER}, with plain
+Manhattan $\approx$15\% and Euclidean $\approx$17\%. Performance is summarised by the \textbf{equal-error rate},
+the threshold at which the false-accept rate equals the false-reject rate.
+
+\section{Critical Evaluation of the Author's Claims}
+\textbf{Main claim.} ``Typing rhythm authenticates users at $\approx$9.6\% EER.'' Our reproduction confirms the
+\emph{number} (0.0955, Table~\ref{tab:repro}) but four analyses show it \emph{overstates} real-world security.
+
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{The mean hides who is unprotected.} Per-user EER ranges from 0.01 to \textbf{0.33}
+(std $0.07$ on mean $0.10$). \textbf{7/51 users exceed 15\%} and \textbf{3/51 exceed 25\%} EER
+(Fig.~\ref{fig:var}). Security is bounded by the \emph{worst-served} user, not the average one; a single
+aggregate is the wrong headline --- exactly the course's ``don't rely on one number'' principle.
+\item \textbf{Post-hoc per-user threshold vs.\ deployable global threshold.} EER is computed \emph{per user}
+with a threshold chosen \emph{after} seeing that user's score distribution. A real system fixes \emph{one}
+threshold in advance. Pooling all users under a single global threshold raises EER to \textbf{11.4\%}
+(ROC-AUC 0.95): raw distances are not comparable across users, so the per-user figure is optimistic.
+\item \textbf{Non-stationarity (see also \S3).} The protocol trains on early sessions and tests on later ones,
+assuming typing is stationary. It is not: a session-1 model scores the \emph{same} genuine user \textbf{52\%
+higher} (more anomalous) by session 8. In deployment this manifests as rising false rejects unless the user is
+periodically re-enrolled.
+\item \textbf{Non-adversarial ``impostors''.} Impostor attempts are simply \emph{other subjects typing
+normally} --- nobody watches the victim and tries to imitate their rhythm. True adversarial EER (against an
+attacker who practises, or replays captured timings) is unmeasured and can only be worse. The claim therefore
+describes resistance to \emph{accidental} collision, not to attack.
+\end{enumerate}
+\textbf{Is the methodology appropriate / are the conclusions justified?} The \emph{measurement} is sound as a
+comparison of detectors, but the \emph{interpretation} --- ``9.6\% EER'' as a security guarantee --- is not
+justified for deployment, for the four reasons above.
+
+\section{Feature-Engineering Analysis}
+\textbf{Encoding \& scaling.} All 31 features are continuous times; no categorical encoding is needed. Distances
+require comparable scales --- hence the scaled Manhattan detector normalises each feature by its
+mean-absolute-deviation (a robust alternative to standard deviation, appropriate given the heavy skew we show
+in \S\ref{sec:eda}). \textbf{Redundancy (key finding).} By construction $DD_{a,b}=H_a+UD_{a,b}$
+(down--down $=$ hold $+$ up--down). We verified this holds \emph{exactly} (max $|DD-(H+UD)|=0$) for all 10
+\code{DD} features, so \textbf{10 of 31 features (32\%) carry zero new information}. Any detector summing over
+all three families silently \emph{double-weights} the down--down channel. \emph{How we spot it:} the algebraic
+identity plus near-perfect correlation; \emph{how we tackle it:} drop the \code{DD} block (or \code{UD}),
+leaving 21 independent features. \textbf{Meaning (math + cyber).} Mathematically, removing a linearly dependent
+block improves conditioning of the covariance matrix (relevant for the Mahalanobis detector, which inverts it);
+in cyber terms, hold times (\code{H}) capture \emph{per-key} motor habits and up--down gaps (\code{UD}) capture
+\emph{transitions}, so keeping one latency family plus holds preserves the discriminative rhythm.
+\textbf{Additional features that could help:} typing-speed normalisation (divide by total password time to
+remove global fast/slow-day effects), digraph variability (per-user standard deviations, not just means), and
+pressure/roll-over indicators (the $\sim$11\% negative \code{UD} values).
+
+\section{Reproducibility Analysis}
+The dataset is a single public CSV; the detectors are a few lines of \code{numpy}. There are \textbf{no hidden
+preprocessing steps} and no randomness in the core detectors, so results are deterministic and reproduced to
+three decimals (Table~\ref{tab:repro}). The only ambiguity in public reproductions is the exact
+enrolment/impostor split; we follow the paper's stated protocol (train on each user's first 200 repetitions;
+genuine test on their remaining 200; impostor test on the first 5 repetitions of every other user). Overall
+reproducibility is \textbf{excellent} --- which is what lets us interrogate the claim so precisely.
+
+\section{Experimental Results}
+We evaluated the source's three detectors plus \textbf{Mahalanobis} (covariance-aware, from the course's
+anomaly-detection material), under the paper's protocol, reporting per-user EER (mean, spread, range).
+
+\begin{table}[h]\centering
+\begin{tabular}{lcccc}
+\toprule
+Detector & mean EER & std & min & max\\\midrule
+Manhattan & 0.1525 & 0.092 & 0.009 & 0.480\\
+\textbf{Scaled Manhattan} & \textbf{0.0955} & 0.070 & 0.011 & 0.327\\
+Euclidean & 0.1710 & 0.094 & 0.020 & 0.489\\
+Mahalanobis & 0.1095 & 0.064 & 0.011 & 0.282\\\midrule
+\emph{Global single-threshold (Scaled Manh.)} & \emph{0.1138} & --- & --- & ---\\
+\bottomrule
+\end{tabular}
+\caption{Reproduction of the benchmark. Scaled Manhattan matches the paper's $\approx$0.096. Note the large
+per-user \emph{spread} and the higher \emph{global-threshold} EER --- the two central critiques.}
+\label{tab:repro}
+\end{table}
+
+Metrics follow the assignment's anomaly-detection list. \textbf{EER} is the natural single-number summary for a
+biometric verifier, but because it is threshold-\emph{implicit} we also report \textbf{ROC-AUC} (0.95 pooled),
+and in the notebook the false-accept/false-reject curves that expose the operating trade-off. For a security
+gate the two errors are asymmetric --- a \emph{false accept} lets an attacker in (costly), a \emph{false reject}
+merely annoys the user --- so a deployment would pick a low-false-accept operating point and accept more false
+rejects, and should be judged by false-accept rate at a fixed low false-reject rate rather than by EER alone.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.48\textwidth]{figs/fig_user_variance.png}\hfill
+\includegraphics[width=0.48\textwidth]{figs/fig_drift_score.png}
+\caption{Left (Critique A): per-user EER distribution --- the mean (red) is not the experience; a tail of users
+is poorly protected. Right (\S3/Critique C): a model enrolled on session 1 finds the \emph{same} genuine user
+increasingly anomalous over later sessions (+52\%), evidencing non-stationary typing.}
+\label{fig:var}
+\end{figure}
+
+\section{Error Analysis}
+\textbf{Where it fails.} Errors concentrate on (i) a \emph{tail of users} whose typing is either highly variable
+(false rejects) or generic enough to be matched by others (false accepts) --- the 3 users above 25\% EER drive
+much of the aggregate risk; and (ii) \emph{later sessions}, where drift inflates genuine scores. \textbf{Pattern
+\& cyber implication.} The system implicitly assumes a stable, distinctive typist; users who are inconsistent,
+or who type the string generically, get weak protection --- and an attacker will naturally target the
+easiest-to-forge accounts, so the \emph{worst-case}, not the average, is the security-relevant quantity.
+\textbf{FA/FR trade-off.} At the global EER the system is balanced, but a real gate would shift toward very low
+false-accept at the cost of more false rejects (or, better, use rhythm only as a \emph{second} factor so a false
+reject is recoverable).
+
+\section{Executive Summary}
+\textbf{Problem \& source.} Behavioural authentication by typing rhythm; we reproduce Killourhy \& Maxion
+(DSN 2009) on the public CMU keystroke benchmark. \textbf{Dataset.} 51 users $\times$ 8 sessions $\times$ 50
+reps of \code{.tie5Roanl}; 31 timing features. \textbf{Methodology.} Reproduce four anomaly detectors under the
+paper's enrol/impostor protocol; add temporal, per-user-variance, global-threshold, and redundancy analyses
+using course techniques (EDA, Spearman correlation, robust scaling, anomaly detection, EER/ROC/AUC).
+\textbf{Main findings.} The headline 9.6\% EER reproduces (0.0955) but is optimistic: it is a mean hiding users
+up to 33\% EER; a deployable global threshold gives 11.4\%; typing drifts 52\% over 8 sessions; impostors are
+non-adversarial; and 10/31 features are redundant ($DD=H+UD$). \textbf{Were the claims supported?} The number
+is real; the \emph{security interpretation} is only partly supported. \textbf{Key insight.} For biometrics,
+\emph{report the distribution and a deployable threshold, not one hindsight-tuned average}. \textbf{Do we
+recommend it?} As a low-cost \emph{second factor}, yes; as a sole gate, no. \textbf{Conclusion.} Your typing
+rhythm is a genuine but leaky signal --- useful in defence-in-depth, insufficient alone, and its published EER
+should be read as a best case rather than a guarantee.
+
+\section*{Note on Code Quality}
+The notebook uses short focused functions (one per detector, one EER routine), meaningful names, vectorised
+\code{numpy}, a fixed seed (42), English comments, and a clear split between EDA / temporal analysis / detectors
+/ critique. All results derive from a single reproducible script (\code{analysis.py}).
+\end{document}

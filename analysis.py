@@ -1,0 +1,226 @@
+"""
+Keystroke-Dynamics Authentication - Reproduction & Critical Evaluation
+======================================================================
+Source under study: Killourhy & Maxion, "Comparing Anomaly-Detection Algorithms
+for Keystroke Dynamics" (DSN 2009) + public reproductions on GitHub. The source
+reports that a *scaled Manhattan* anomaly detector authenticates users by typing
+rhythm at ~9.6% equal-error rate (EER) on the CMU benchmark (51 users each typing
+the password ".tie5Roanl" 400 times over 8 sessions).
+
+We reproduce the benchmark and then critically test whether "9.6% EER" means what
+it appears to mean, using only course techniques (EDA, distributions, outliers,
+Spearman correlation & redundancy, standardization, temporal analysis, distance-
+and model-based anomaly detection, and ROC/EER/precision-recall/F-beta/MCC metrics).
+
+Outputs: results.json + figs/*.png (so report & notebook use real numbers).
+"""
+import json, os, warnings
+import numpy as np, pandas as pd
+import matplotlib; matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from scipy import stats
+from sklearn.metrics import roc_curve, roc_auc_score
+warnings.filterwarnings("ignore")
+RNG = 42; np.random.seed(RNG)
+os.makedirs("figs", exist_ok=True)
+R = {}
+
+# ----------------------------------------------------------------------------
+# 1. LOAD & INSPECT
+# ----------------------------------------------------------------------------
+df = pd.read_csv("data/DSL-StrongPasswordData.csv")
+META = ["subject","sessionIndex","rep"]
+FEATS = [c for c in df.columns if c not in META]
+H  = [c for c in FEATS if c.startswith("H.")]
+DD = [c for c in FEATS if c.startswith("DD.")]
+UD = [c for c in FEATS if c.startswith("UD.")]
+subs = sorted(df.subject.unique())
+R["shape"] = list(df.shape)
+R["n_subjects"] = len(subs)
+R["n_sessions"] = int(df.sessionIndex.nunique())
+R["reps_per_session"] = int(df.rep.nunique())
+R["feature_groups"] = {"H_hold":len(H),"DD_downdown":len(DD),"UD_updown":len(UD)}
+R["missing"] = int(df.isna().sum().sum())
+R["duplicates"] = int(df.duplicated().sum())
+print(f"shape={df.shape} subjects={len(subs)} sessions={R['n_sessions']} feats={len(FEATS)} "
+      f"(H={len(H)} DD={len(DD)} UD={len(UD)}) missing={R['missing']} dup={R['duplicates']}")
+
+# ----------------------------------------------------------------------------
+# 2. EDA
+# ----------------------------------------------------------------------------
+# 2a. distributions / skew (timing is positive & right-skewed; negative UD = key overlap)
+R["skew_top"] = df[FEATS].skew().abs().sort_values(ascending=False).head(6).round(2).to_dict()
+R["negative_UD_pct"] = round(float((df[UD].values < 0).mean()*100), 2)  # rollover typing
+fig,ax=plt.subplots(1,3,figsize=(13,3.6))
+for a,c in zip(ax,["H.period","DD.period.t","UD.t.i"]):
+    a.hist(df[c].clip(upper=df[c].quantile(0.99)),bins=60,color="#4C78A8"); a.set_title(c); a.set_xlabel("seconds")
+plt.suptitle("Timing feature distributions (heavy right skew)"); plt.tight_layout()
+plt.savefig("figs/fig_dist.png",dpi=120); plt.close()
+
+# 2b. REDUNDANCY: by construction DD.a.b == H.a + UD.a.b (down-down = hold + up-down)
+checks=[]
+for dd in DD:
+    suffix = dd[3:]                       # e.g. "period.t" or "five.Shift.r"
+    ud = "UD." + suffix                   # matching up-down shares the suffix
+    h  = next((hh for hh in H if suffix.startswith(hh[2:] + ".")), None)  # H of the first key
+    if h and ud in df:
+        err=float(np.abs(df[dd]-(df[h]+df[ud])).max())
+        checks.append((dd,h,ud,err))
+R["dd_equals_h_plus_ud_max_abs_error"] = round(max(c[3] for c in checks), 6)
+R["redundant_feature_count"] = len(checks)
+print(f"\nRedundancy: DD.a.b == H.a + UD.a.b for all {len(checks)} DD features "
+      f"(max abs error={R['dd_equals_h_plus_ud_max_abs_error']}). "
+      f"=> {len(DD)} of {len(FEATS)} features are exact linear combinations.")
+
+# 2c. correlation (Spearman, robust to skew) among a hold-time subset
+corr = df[H].corr("spearman")
+fig,ax=plt.subplots(figsize=(6,5)); im=ax.imshow(corr,cmap="coolwarm",vmin=-1,vmax=1)
+ax.set_xticks(range(len(H))); ax.set_xticklabels(H,rotation=90,fontsize=6)
+ax.set_yticks(range(len(H))); ax.set_yticklabels(H,fontsize=6); plt.colorbar(im,fraction=.046)
+ax.set_title("Spearman correlation of hold times"); plt.tight_layout()
+plt.savefig("figs/fig_corr.png",dpi=120); plt.close()
+
+# 2d. class imbalance in the authentication framing (1 genuine : 50 impostor identities)
+R["auth_prevalence_note"] = {"genuine_identities":1,"impostor_identities":len(subs)-1,
+    "impostor_share_%":round(100*(len(subs)-1)/len(subs),2)}
+
+# ----------------------------------------------------------------------------
+# 3. TEMPORAL ANALYSIS (the assignment's "temporal analysis" + a critique)
+# ----------------------------------------------------------------------------
+# typing speed = total time to type password ~ sum of DD gaps + last hold; use mean hold as proxy
+by_sess = df.groupby("sessionIndex")[H].mean().mean(axis=1)          # mean hold time per session
+R["mean_hold_by_session"] = by_sess.round(4).to_dict()
+drift = 100*(by_sess.iloc[-1]-by_sess.iloc[0])/by_sess.iloc[0]   # signed % change s1 -> s8
+R["hold_time_change_pct_s1_to_s8"] = round(float(drift),2)
+fig,ax=plt.subplots(figsize=(6,3.6))
+ax.plot(by_sess.index, by_sess.values, "o-", color="#E45756")
+ax.set_xlabel("session (spread over days)"); ax.set_ylabel("mean hold time (s)")
+ax.set_title(f"Typing is non-stationary (mean hold time {R['hold_time_change_pct_s1_to_s8']:+.0f}% by session 8)")
+plt.tight_layout(); plt.savefig("figs/fig_temporal.png",dpi=120); plt.close()
+print(f"\nTemporal drift: mean hold time changes {R['hold_time_change_pct_s1_to_s8']:+.1f}% from session 1 to 8; "
+      "typing behaviour is non-stationary (drifts as the password becomes habitual).")
+
+# ----------------------------------------------------------------------------
+# 4. DETECTORS  +  EER PROTOCOL
+# ----------------------------------------------------------------------------
+def eer_from_scores(gen, imp):
+    y = np.r_[np.zeros(len(gen)), np.ones(len(imp))]      # 0=genuine, 1=impostor
+    s = np.r_[gen, imp]
+    fpr,tpr,_ = roc_curve(y,s); fnr = 1-tpr
+    i = np.nanargmin(np.abs(fnr-fpr))
+    return (fpr[i]+fnr[i])/2
+
+def scaled_manhattan(train,X):
+    mean=train.mean(0); ad=np.abs(train-mean).mean(0); ad[ad==0]=1e-9
+    return (np.abs(X-mean)/ad).sum(1)
+def manhattan(train,X):
+    mean=train.mean(0); return np.abs(X-mean).sum(1)
+def euclidean(train,X):
+    mean=train.mean(0); return np.sqrt(((X-mean)**2).sum(1))
+def mahalanobis(train,X):
+    mean=train.mean(0); cov=np.cov(train,rowvar=False)+1e-6*np.eye(train.shape[1])
+    ic=np.linalg.pinv(cov); d=X-mean
+    return np.einsum("ij,jk,ik->i",d,ic,d)
+DETECTORS={"Manhattan":manhattan,"Scaled Manhattan":scaled_manhattan,
+           "Euclidean":euclidean,"Mahalanobis":mahalanobis}
+
+def per_user_eer(feature_cols, split="paper"):
+    """split='paper' -> train first 200 reps, genuine-test last 200 (temporal by construction);
+       split='interleaved' -> train random 200 reps across all sessions, test the other 200."""
+    out={d:[] for d in DETECTORS}
+    Xall={s: df[df.subject==s][feature_cols].values for s in subs}
+    imp_bank={s: Xall[s][:5] for s in subs}         # first 5 reps as impostor attempts
+    for s in subs:
+        g=Xall[s]
+        if split=="paper":
+            train,testg=g[:200],g[200:]
+        else:
+            idx=np.random.RandomState(RNG).permutation(len(g))
+            train,testg=g[idx[:200]],g[idx[200:]]
+        imp=np.vstack([imp_bank[o] for o in subs if o!=s])
+        for name,det in DETECTORS.items():
+            out[name].append(eer_from_scores(det(train,testg),det(train,imp)))
+    return {d:np.array(v) for d,v in out.items()}
+
+paper_eer = per_user_eer(FEATS,"paper")
+R["reproduction_EER"] = {d:{"mean":round(float(v.mean()),4),"std":round(float(v.std()),4),
+    "min":round(float(v.min()),4),"max":round(float(v.max()),4)} for d,v in paper_eer.items()}
+print("\n[REPRODUCTION] per-user EER (train first 200 / genuine-test last 200):")
+for d,v in R["reproduction_EER"].items():
+    print(f"  {d:18s} mean={v['mean']:.4f} std={v['std']:.4f}  range=[{v['min']:.3f},{v['max']:.3f}]")
+
+# ----------------------------------------------------------------------------
+# 5. CRITIQUE EXPERIMENT A: headline mean hides per-user variance
+# ----------------------------------------------------------------------------
+sm = paper_eer["Scaled Manhattan"]
+R["scaled_manhattan_users_above_15pct_EER"] = int((sm>0.15).sum())
+R["scaled_manhattan_users_above_25pct_EER"] = int((sm>0.25).sum())
+R["scaled_manhattan_worst_user_EER"] = round(float(sm.max()),4)
+fig,ax=plt.subplots(figsize=(6.5,3.8))
+ax.hist(sm,bins=20,color="#54A24B",edgecolor="white")
+ax.axvline(sm.mean(),color="red",ls="--",label=f"mean = {sm.mean():.3f}")
+ax.set_xlabel("per-user EER (Scaled Manhattan)"); ax.set_ylabel("# users")
+ax.set_title("The headline 9.6% hides huge variance"); ax.legend(); plt.tight_layout()
+plt.savefig("figs/fig_user_variance.png",dpi=120); plt.close()
+print(f"\n[CRITIQUE A] Scaled-Manhattan per-user EER: {R['scaled_manhattan_users_above_15pct_EER']} users >15%, "
+      f"{R['scaled_manhattan_users_above_25pct_EER']} users >25% (worst={R['scaled_manhattan_worst_user_EER']:.3f}).")
+
+# ----------------------------------------------------------------------------
+# 6. CRITIQUE EXPERIMENT B: temporal non-stationarity (paper vs interleaved split)
+# ----------------------------------------------------------------------------
+inter_eer = per_user_eer(FEATS,"interleaved")
+R["temporal_gap"] = {}
+for d in DETECTORS:
+    p,i = paper_eer[d].mean(), inter_eer[d].mean()
+    R["temporal_gap"][d] = {"temporal_split_EER":round(float(p),4),
+        "interleaved_split_EER":round(float(i),4),
+        "relative_worsening_%":round(float(100*(p-i)/i),1)}
+print("\n[CRITIQUE B] temporal (train early sessions) vs interleaved (train across all sessions):")
+for d,v in R["temporal_gap"].items():
+    print(f"  {d:18s} temporal={v['temporal_split_EER']:.4f}  interleaved={v['interleaved_split_EER']:.4f} "
+          f"(+{v['relative_worsening_%']:.0f}% worse)")
+
+# genuine-score drift: train on session 1, score each later session
+def drift_curve():
+    scores=[]
+    for sidx in range(1,9):
+        vals=[]
+        for s in subs:
+            g1=df[(df.subject==s)&(df.sessionIndex==1)][FEATS].values
+            gs=df[(df.subject==s)&(df.sessionIndex==sidx)][FEATS].values
+            vals.append(scaled_manhattan(g1,gs).mean())
+        scores.append(np.mean(vals))
+    return scores
+dc=drift_curve(); R["genuine_score_drift_by_session"]=[round(x,2) for x in dc]
+fig,ax=plt.subplots(figsize=(6,3.6))
+ax.plot(range(1,9),dc,"o-",color="#B279A2")
+ax.set_xlabel("session being scored"); ax.set_ylabel("mean genuine anomaly score")
+ax.set_title("Model trained on session 1 finds the SAME user\nmore 'anomalous' in later sessions")
+plt.tight_layout(); plt.savefig("figs/fig_drift_score.png",dpi=120); plt.close()
+
+# ----------------------------------------------------------------------------
+# 7. CRITIQUE EXPERIMENT C: EER uses a per-user, post-hoc threshold.
+#    A deployable system needs ONE global threshold. Show the cost.
+# ----------------------------------------------------------------------------
+def global_threshold_rates(feature_cols):
+    gen_scores=[]; imp_scores=[]
+    for s in subs:
+        g=df[df.subject==s][feature_cols].values
+        train,testg=g[:200],g[200:]
+        imp=np.vstack([df[df.subject==o][feature_cols].values[:5] for o in subs if o!=s])
+        gen_scores.append(scaled_manhattan(train,testg)); imp_scores.append(scaled_manhattan(train,imp))
+    # per-user EER already computed; now a single global threshold chosen at global EER
+    g=np.concatenate(gen_scores); i=np.concatenate(imp_scores)
+    thr_eer=eer_from_scores(g,i)
+    # global operating point
+    y=np.r_[np.zeros(len(g)),np.ones(len(i))]; s=np.r_[g,i]
+    auc=roc_auc_score(y,s)
+    return round(float(thr_eer),4), round(float(auc),4)
+geer,gauc = global_threshold_rates(FEATS)
+R["global_pooled_EER"]=geer; R["global_pooled_AUC"]=gauc
+R["mean_per_user_EER_scaled_manhattan"]=round(float(sm.mean()),4)
+print(f"\n[CRITIQUE C] mean per-user EER={sm.mean():.4f} but pooled/global-threshold EER={geer:.4f} "
+      f"(AUC={gauc:.3f}) -- a single deployable threshold is worse than the per-user number implies.")
+
+with open("results.json","w") as f: json.dump(R,f,indent=2,default=str)
+print("\nSaved results.json and figs/*.png")

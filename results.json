@@ -1,0 +1,107 @@
+{
+  "shape": [
+    20400,
+    34
+  ],
+  "n_subjects": 51,
+  "n_sessions": 8,
+  "reps_per_session": 50,
+  "feature_groups": {
+    "H_hold": 11,
+    "DD_downdown": 10,
+    "UD_updown": 10
+  },
+  "missing": 0,
+  "duplicates": 0,
+  "skew_top": {
+    "DD.i.e": 73.28,
+    "UD.i.e": 71.88,
+    "DD.period.t": 12.11,
+    "UD.period.t": 11.35,
+    "DD.t.i": 9.11,
+    "UD.t.i": 8.73
+  },
+  "negative_UD_pct": 10.84,
+  "dd_equals_h_plus_ud_max_abs_error": 0.0,
+  "redundant_feature_count": 10,
+  "auth_prevalence_note": {
+    "genuine_identities": 1,
+    "impostor_identities": 50,
+    "impostor_share_%": 98.04
+  },
+  "mean_hold_by_session": {
+    "1": 0.0866,
+    "2": 0.0895,
+    "3": 0.0889,
+    "4": 0.0892,
+    "5": 0.0894,
+    "6": 0.0921,
+    "7": 0.0921,
+    "8": 0.093
+  },
+  "hold_time_change_pct_s1_to_s8": 7.43,
+  "reproduction_EER": {
+    "Manhattan": {
+      "mean": 0.1525,
+      "std": 0.0919,
+      "min": 0.0085,
+      "max": 0.48
+    },
+    "Scaled Manhattan": {
+      "mean": 0.0955,
+      "std": 0.0696,
+      "min": 0.011,
+      "max": 0.3265
+    },
+    "Euclidean": {
+      "mean": 0.171,
+      "std": 0.0943,
+      "min": 0.02,
+      "max": 0.4895
+    },
+    "Mahalanobis": {
+      "mean": 0.1095,
+      "std": 0.0643,
+      "min": 0.011,
+      "max": 0.282
+    }
+  },
+  "scaled_manhattan_users_above_15pct_EER": 7,
+  "scaled_manhattan_users_above_25pct_EER": 3,
+  "scaled_manhattan_worst_user_EER": 0.3265,
+  "temporal_gap": {
+    "Manhattan": {
+      "temporal_split_EER": 0.1525,
+      "interleaved_split_EER": 0.1437,
+      "relative_worsening_%": 6.1
+    },
+    "Scaled Manhattan": {
+      "temporal_split_EER": 0.0955,
+      "interleaved_split_EER": 0.0922,
+      "relative_worsening_%": 3.6
+    },
+    "Euclidean": {
+      "temporal_split_EER": 0.171,
+      "interleaved_split_EER": 0.1843,
+      "relative_worsening_%": -7.2
+    },
+    "Mahalanobis": {
+      "temporal_split_EER": 0.1095,
+      "interleaved_split_EER": 0.108,
+      "relative_worsening_%": 1.3
+    }
+  },
+  "genuine_score_drift_by_session": [
+    31.0,
+    37.68,
+    39.19,
+    40.94,
+    42.19,
+    44.01,
+    45.34,
+    47.09
+  ],
+  "global_pooled_EER": 0.1138,
+  "global_pooled_AUC": 0.9512,
+  "mean_per_user_EER_scaled_manhattan": 0.0955
+}
