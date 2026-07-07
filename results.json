@@ -161,5 +161,18 @@
     "digit": 0.0,
     "special": 5.3843500241808256e-05,
     "shift": 2.3337373959873187e-96
+  },
+  "keyboard_sim": {
+    "pearson_distance_time": -0.02,
+    "spearman_distance_time": -0.274,
+    "mean_time_same_hand": 0.196,
+    "mean_time_alternating": 0.134,
+    "mean_time_shift_chord": 0.258,
+    "mean_time_no_shift": 0.134,
+    "R2_distance_only": 0.0,
+    "R2_vertical_travel_only": 0.253,
+    "R2_hand_plus_vtravel": 0.412,
+    "R2_hand_vtravel_shift": 0.467,
+    "R2_full": 0.527
   }
 }

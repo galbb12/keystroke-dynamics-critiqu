@@ -337,5 +337,74 @@ ax[1].set_title("Transition time INTO character class"); ax[1].set_ylabel("secon
 plt.suptitle("Different character classes have different typing rhythm"); plt.tight_layout()
 plt.savefig("figs/fig_charclass.png",dpi=120); plt.close()
 
+# ----------------------------------------------------------------------------
+# 12. KEYBOARD-GEOMETRY SIMULATION (no ML): does physical key distance explain
+#     the measured inter-key timing? Model the QWERTY layout and test.
+# ----------------------------------------------------------------------------
+# (x, y) in key units on a staggered QWERTY layout; hand = L/R for touch typing.
+KEY = {"5":(5.0,3,"L"),"e":(2.5,2,"L"),"r":(3.5,2,"L"),"t":(4.5,2,"L"),"i":(7.5,2,"R"),
+       "o":(8.5,2,"R"),"a":(0.75,1,"L"),"l":(8.75,1,"R"),"Return":(12.0,1,"R"),
+       "n":(6.25,0,"R"),"period":(9.25,0,"R"),"Shift":(11.5,0,"R")}
+HOME_Y = 1
+TRANS = [("period","t","UD.period.t"),("t","i","UD.t.i"),("i","e","UD.i.e"),("e","5","UD.e.five"),
+         ("5","Shift","UD.five.Shift.r"),("Shift","o","UD.Shift.r.o"),("o","a","UD.o.a"),
+         ("a","n","UD.a.n"),("n","l","UD.n.l"),("l","Return","UD.l.Return")]
+recs=[]
+for a,b,col in TRANS:
+    (x1,y1,h1),(x2,y2,h2)=KEY[a],KEY[b]
+    recs.append(dict(trans=f"{a}→{b}", dist=float(np.hypot(x1-x2,y1-y2)),
+        same_hand=int(h1==h2), vtravel=abs(y2-HOME_Y)+abs(y1-HOME_Y),
+        shift=int("Shift" in (a,b)), time=float(df[col].mean())))   # Shift/caps chord factor
+kb=pd.DataFrame(recs)
+def r2(cols):
+    X=np.column_stack([np.ones(len(kb))]+[kb[c].values for c in cols])
+    b,*_=np.linalg.lstsq(X,kb.time.values,rcond=None); yh=X@b
+    return float(1-((kb.time.values-yh)**2).sum()/((kb.time.values-kb.time.values.mean())**2).sum())
+R["keyboard_sim"]={
+ "pearson_distance_time":round(float(stats.pearsonr(kb.dist,kb.time)[0]),3),
+ "spearman_distance_time":round(float(stats.spearmanr(kb.dist,kb.time)[0]),3),
+ "mean_time_same_hand":round(float(kb[kb.same_hand==1].time.mean()),3),
+ "mean_time_alternating":round(float(kb[kb.same_hand==0].time.mean()),3),
+ "mean_time_shift_chord":round(float(kb[kb["shift"]==1].time.mean()),3),
+ "mean_time_no_shift":round(float(kb[kb["shift"]==0].time.mean()),3),
+ "R2_distance_only":round(r2(["dist"]),3),
+ "R2_vertical_travel_only":round(r2(["vtravel"]),3),
+ "R2_hand_plus_vtravel":round(r2(["same_hand","vtravel"]),3),
+ "R2_hand_vtravel_shift":round(r2(["same_hand","vtravel","shift"]),3),
+ "R2_full":round(r2(["dist","same_hand","vtravel","shift"]),3)}
+print("\n[KEYBOARD SIM] does physical distance explain inter-key timing?")
+print(f"  Pearson(distance,time)={R['keyboard_sim']['pearson_distance_time']:+.3f}  "
+      f"(distance alone R^2={R['keyboard_sim']['R2_distance_only']:.3f}  -> USELESS)")
+print(f"  same hand={R['keyboard_sim']['mean_time_same_hand']:.3f}s vs alternating="
+      f"{R['keyboard_sim']['mean_time_alternating']:.3f}s")
+print(f"  Shift/caps chord={R['keyboard_sim']['mean_time_shift_chord']:.3f}s vs no-shift="
+      f"{R['keyboard_sim']['mean_time_no_shift']:.3f}s")
+print(f"  R^2 hand+vtravel={R['keyboard_sim']['R2_hand_plus_vtravel']:.3f}  "
+      f"+shift={R['keyboard_sim']['R2_hand_vtravel_shift']:.3f}  full={R['keyboard_sim']['R2_full']:.3f}")
+
+# keyboard path figure: draw keys + password path coloured by measured time
+fig,ax=plt.subplots(figsize=(9,3.6))
+LAYOUT={ # a fuller keyboard for context (subset of keys)
+ 3:list("`1234567890-="),2:list("qwertyuiop[]"),1:list("asdfghjkl;'"),0:list("zxcvbnm,./")}
+OFF={3:0,2:0.5,1:0.75,0:1.25}
+for y,keys in LAYOUT.items():
+    for i,k in enumerate(keys):
+        ax.add_patch(plt.Rectangle((OFF[y]+i-0.45,y-0.45),0.9,0.9,fill=False,ec="#ccc"))
+        ax.text(OFF[y]+i,y,k,ha="center",va="center",fontsize=7,color="#999")
+import matplotlib.cm as cm, matplotlib.colors as mcolors
+norm=mcolors.Normalize(kb.time.min(),kb.time.max())
+for a,b,col in TRANS:
+    (x1,y1,_),(x2,y2,_)=KEY[a],KEY[b]; t=df[col].mean()
+    ax.annotate("",xy=(x2,y2),xytext=(x1,y1),
+        arrowprops=dict(arrowstyle="->",color=cm.RdYlGn_r(norm(t)),lw=2,alpha=0.9))
+for k,(x,y,_) in KEY.items():
+    ax.add_patch(plt.Rectangle((x-0.45,y-0.45),0.9,0.9,fill=False,ec="#333",lw=1.5))
+ax.set_xlim(-1,13.5); ax.set_ylim(-1,4); ax.set_aspect("equal"); ax.axis("off")
+ax.set_title("Path typing '.tie5Roanl' — arrow colour = measured transition time (red=slow)\n"
+             "distance does NOT predict time; reaches to number row / Shift (red) do")
+sm2=cm.ScalarMappable(norm=norm,cmap="RdYlGn_r"); sm2.set_array([])
+plt.colorbar(sm2,ax=ax,fraction=0.03,label="transition time (s)")
+plt.tight_layout(); plt.savefig("figs/fig_keyboard_path.png",dpi=120); plt.close()
+
 with open("results.json","w") as f: json.dump(R,f,indent=2,default=str)
 print("\nSaved results.json and figs/*.png")

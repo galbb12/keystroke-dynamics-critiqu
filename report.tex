@@ -183,6 +183,45 @@ home-row letters.}
 \label{fig:charclass}
 \end{figure}
 
+\section{Keyboard-Geometry Simulation: Does Distance Explain the Rhythm?}
+The character-class effect (\S8) invites an obvious physical explanation: keys that are \emph{farther apart}
+take longer to reach. We test this directly, without machine learning. We model the staggered QWERTY layout as
+2-D coordinates, compute the Euclidean key-to-key distance for each of the ten transitions in \code{.tie5Roanl},
+and correlate it with the measured timing. \textbf{Distance is essentially uncorrelated with time}
+(Pearson $-0.02$; Spearman $-0.27$): the \emph{farthest} move (\code{o}$\to$\code{a}, opposite hands) is among
+the \emph{fastest} (0.069\,s), while the \emph{short} \code{e}$\to$\code{5} (same hand, up to the number row)
+is among the \emph{slowest} (0.288\,s). A naive distance simulator fails.
+
+What governs the rhythm is \textbf{motor strategy}, which we encode as three interpretable factors and fit by
+least squares (Table~\ref{tab:kbsim}): (i) \textbf{hand alternation} --- alternating-hand transitions average
+0.134\,s vs.\ 0.196\,s for same-hand; (ii) \textbf{vertical reach} off the home row; and (iii) the
+\textbf{Shift/capitalisation chord} --- producing the capital \code{R} means reaching for Shift and pressing a
+two-key chord, the single slowest event (0.36\,s; Shift-involved transitions average 0.258\,s vs.\ 0.134\,s).
+This mechanistically explains \S8: digits and capitals are slow not because they are distant, but because they
+force a same-hand reach off the home row and, for capitals, a modifier chord.
+
+\begin{table}[h]\centering
+\begin{tabular}{lc}\toprule
+Rule-based simulator (least squares) & $R^2$ (explains timing)\\\midrule
+Physical distance only & \textbf{0.00}\\
+Vertical reach off home row & 0.25\\
+Same-hand $+$ vertical reach & 0.41\\
+$+$ Shift/capitalisation chord & 0.47\\
+Full ($+$ distance) & 0.53\\\bottomrule
+\end{tabular}
+\caption{Physical distance explains \emph{none} of the inter-key timing; hand-alternation, vertical reach and
+the Shift chord explain about half. (Ten transition types, so $R^2$ is indicative, not a fitted predictor.)}
+\label{tab:kbsim}
+\end{table}
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.9\textwidth]{figs/fig_keyboard_path.png}
+\caption{The path of \code{.tie5Roanl} on the keyboard, each move coloured by its measured transition time
+(red = slow). The slow (red) arrows all shoot to the number row (\code{5}) and Shift; the long green arrows are
+fast home-row hand-alternations. Distance clearly does not predict time --- motor strategy does.}
+\label{fig:kbpath}
+\end{figure}
+
 \section{Executive Summary}
 \textbf{Problem \& source.} Behavioural authentication by typing rhythm; we reproduce Killourhy \& Maxion
 (DSN 2009) on the public CMU keystroke benchmark. \textbf{Dataset.} 51 users $\times$ 8 sessions $\times$ 50

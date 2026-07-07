@@ -274,7 +274,54 @@ digits/specials is absent in programmatic input, so this rhythm profile is itsel
 CMU data is one fixed password, so this is a within-password class comparison; a free-text/CAPTCHA dataset would
 let us generalise across many strings.""")
 
-md("""## 12. Conclusions
+md("""## 12. Keyboard-Geometry Simulation — does physical distance explain the rhythm? (no ML)
+§11 showed digits and Shift are slow to *reach*. The intuitive explanation is **physical distance** — farther
+keys take longer. We test that directly: model the QWERTY layout as 2-D coordinates, compute the Euclidean
+key-to-key distance for each transition in `.tie5Roanl`, and correlate it with the measured timing. We then
+build a simple **rule-based simulator** (no ML — just interpretable motor factors) and measure goodness-of-fit
+($R^2$).""")
+co("""# staggered-QWERTY coordinates (key units) + touch-typing hand
+KEY={"5":(5.0,3,"L"),"e":(2.5,2,"L"),"r":(3.5,2,"L"),"t":(4.5,2,"L"),"i":(7.5,2,"R"),"o":(8.5,2,"R"),
+ "a":(0.75,1,"L"),"l":(8.75,1,"R"),"Return":(12.0,1,"R"),"n":(6.25,0,"R"),"period":(9.25,0,"R"),"Shift":(11.5,0,"R")}
+HY=1
+TR=[("period","t","UD.period.t"),("t","i","UD.t.i"),("i","e","UD.i.e"),("e","5","UD.e.five"),
+    ("5","Shift","UD.five.Shift.r"),("Shift","o","UD.Shift.r.o"),("o","a","UD.o.a"),
+    ("a","n","UD.a.n"),("n","l","UD.n.l"),("l","Return","UD.l.Return")]
+rec=[]
+for a,b,c in TR:
+    (x1,y1,h1),(x2,y2,h2)=KEY[a],KEY[b]
+    rec.append(dict(transition=f"{a}->{b}",distance=round(np.hypot(x1-x2,y1-y2),2),
+        same_hand=int(h1==h2),vtravel=abs(y2-HY)+abs(y1-HY),shift=int("Shift" in (a,b)),time=round(df[c].mean(),3)))
+kb=pd.DataFrame(rec); display(kb)
+print(f"Pearson(distance,time)  = {stats.pearsonr(kb.distance,kb.time)[0]:+.3f}")
+print(f"Spearman(distance,time) = {stats.spearmanr(kb.distance,kb.time)[0]:+.3f}")""")
+md("""**Physical distance is essentially uncorrelated with typing time** (Pearson $-0.02$). The farthest move
+(`o->a`, hands alternating) is one of the *fastest*; the short `e->5` (same hand, up to the number row) is one
+of the *slowest*. So a naive distance simulator is useless. What actually governs the rhythm is **motor
+strategy**, which we encode as three interpretable factors and fit by least squares:""")
+co("""def r2(cols):
+    X=np.column_stack([np.ones(len(kb))]+[kb[c].values for c in cols])
+    b,*_=np.linalg.lstsq(X,kb.time.values,rcond=None); yh=X@b
+    return 1-((kb.time.values-yh)**2).sum()/((kb.time.values-kb.time.mean())**2).sum()
+for label,cols in [("distance only",["distance"]),("vertical reach only",["vtravel"]),
+                   ("same-hand + vertical reach",["same_hand","vtravel"]),
+                   ("+ Shift/caps chord",["same_hand","vtravel","shift"]),
+                   ("full (+distance)",["distance","same_hand","vtravel","shift"])]:
+    print(f"  R^2  {label:28s} = {r2(cols):.3f}")
+print(f"\\nmean time: same-hand={kb[kb.same_hand==1].time.mean():.3f}s  alternating={kb[kb.same_hand==0].time.mean():.3f}s")
+print(f"mean time: Shift/caps chord={kb[kb['shift']==1].time.mean():.3f}s  no-shift={kb[kb['shift']==0].time.mean():.3f}s")
+from IPython.display import Image, display as disp
+disp(Image("figs/fig_keyboard_path.png"))""")
+md("""**Distance alone: $R^2=0.00$.** Adding *vertical reach* off the home row lifts it to 0.25; adding
+*hand-alternation* to 0.41; adding the **Shift/capitalization chord** to **0.47** (full model 0.53). So the
+timing is explained not by how far keys are, but by **(1) whether the hands alternate** (alternating 0.13s vs
+same-hand 0.20s), **(2) how far a finger leaves the home row**, and **(3) the Shift chord for capitals**
+(0.26s vs 0.13s). This mechanistically explains §11: digits and capitals are slow because they force a
+same-hand reach off the home row and, for capitals, a two-key chord — *not* because they are physically distant.
+The colour-coded path (red = slow) makes it visual: the red arrows all shoot to the number row and Shift, while
+the long green arrows are fast home-row hand-alternations.""")
+
+md("""## 13. Conclusions
 1. **Reproduced** the benchmark almost exactly (Scaled Manhattan **0.096** EER; Mahalanobis **0.110**).
 2. The claim "keystroke dynamics authenticates at ~9.6 % EER" is **directionally true but overstated**:
    - it is a **mean** hiding users at up to **33 %** EER (Critique A);
@@ -289,7 +336,7 @@ md("""## 12. Conclusions
    real security claim — evaluate against **active mimicry**, not incidental impostors. Still, as a *second*
    factor, typing rhythm adds cheap, passive signal; as a sole gate it is not ready.""")
 
-md("""## 13. Appendix — Live Demo: *type it yourself*
+md("""## 14. Appendix — Live Demo: *type it yourself*
 Run this cell, then type in the box (try the benchmark password `.tie5Roanl`, or any mix of letters, digits and
 symbols). It captures your real per-key **hold** time and the **transition** time to reach each key, colours each
 keystroke by character class, and shows your class averages — a live confirmation of §11: your reaches to
