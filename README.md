@@ -1,7 +1,7 @@
 # Can Your Typing Rhythm Be Your Password?
 ### Reproduction & Critical Evaluation of Keystroke-Dynamics Authentication
 
-Final project for **Data Science in Cybersecurity (203-3888)**.
+**Author:** Gal Bareket · Final project for **Data Science in Cybersecurity (203-3888)**.
 
 ## Project description
 Keystroke-dynamics authentication claims that *how* you type a password — the hold time of each key and the
