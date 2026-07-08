@@ -238,6 +238,25 @@ fast home-row hand-alternations. Distance clearly does not predict time --- moto
 \label{fig:kbpath}
 \end{figure}
 
+\section{Conclusions}
+\textbf{Key findings.} (1) The benchmark reproduces almost exactly (scaled Manhattan 0.0955 vs the paper's
+0.0962), so the reproduction is sound. (2) The headline ``9.6\% EER'' is nonetheless an \emph{optimistic
+summary}: it is a mean that hides a tail of users up to 33\% EER; it relies on a post-hoc per-user threshold,
+whereas a single deployable threshold gives 11.4\%; and it assumes stationary typing, though behaviour drifts
+(+25\% out-of-sample genuine score). (3) The ``impostors'' never attempt mimicry, so adversarial EER is unknown.
+(4) A standard Isolation Forest we added \emph{beats} the source (0.087), and 10 of 31 features are exactly
+redundant ($DD=H+UD$), confirmed by dropping them with negligible effect.
+
+\textbf{Lessons learned.} For biometric systems the \emph{evaluation protocol and reporting} matter as much as
+the model: report the per-user distribution and a committed global threshold, not one hindsight-tuned average.
+\textbf{Strengths of the source:} an exact, well-specified, fully reproducible protocol on a clean public
+dataset --- reproducible enough to let us scrutinise it precisely. \textbf{Weaknesses:} a single aggregate
+metric, a post-hoc threshold, a stationarity assumption, non-adversarial impostors, and a redundant feature
+set. \textbf{Do we recommend the approach?} As a low-cost \emph{second} factor, yes; as a sole authentication
+gate, no. \textbf{Future improvements:} periodic re-enrolment to counter drift; per-user score normalisation so
+a global threshold is fair; dropping the redundant $DD$ block; and evaluation against \emph{active mimicry}
+rather than incidental impostors.
+
 \section{Executive Summary}
 \textbf{Problem \& source.} Behavioural authentication by typing rhythm; we reproduce Killourhy \& Maxion
 (DSN 2009) on the public CMU keystroke benchmark. \textbf{Dataset.} 51 users $\times$ 8 sessions $\times$ 50
