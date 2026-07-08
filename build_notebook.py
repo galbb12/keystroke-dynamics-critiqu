@@ -88,6 +88,17 @@ Spearman and Kendall were all covered in the course; Kendall is $O(n^2)$ and nee
 only mildly correlated with each other — each key contributes some independent rhythm — which is *why*
 keystroke dynamics carries identity information at all.""")
 
+md("""### 2.4 Class imbalance & prevalence
+In the *verification* framing each user's test set is what matters: **200 genuine attempts vs 250 impostor
+attempts** (5 reps × 50 other users) — nearly balanced *in the lab*. Deployment is the opposite extreme: at a
+real login prompt, almost every attempt is the genuine owner, so impostor prevalence is tiny and even a small
+false-accept *rate* can still admit most actual attacks (the base-rate effect), while the false-reject rate is
+what users feel daily. The identity-level imbalance (1 genuine identity vs 50 impostor identities) is why raw
+anomaly scores are not comparable across users — foreshadowing Critique B.""")
+co("""per_user_test = {"genuine attempts": 200, "impostor attempts": 5*(len(subs)-1)}
+print("per-user evaluation set:", per_user_test,
+      f"-> impostor share {per_user_test['impostor attempts']/(450):.1%} (lab), vs ~0% impostor prevalence at a real login prompt")""")
+
 md("""## 3. Temporal Analysis
 Each user typed across **8 sessions on different days**, so we can ask: is typing **stationary**? The source's
 protocol trains on the first 200 reps (early sessions) and tests on the last 200 (later sessions), implicitly
